@@ -198,7 +198,7 @@ export class FireMap {
             ],
             'fill-extrusion-base': 0,
             // see-through when zoomed in, so town names under the columns stay readable
-            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 8, 0.55],
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.35],
             'fill-extrusion-vertical-gradient': true,
           },
         },
@@ -261,7 +261,7 @@ export class FireMap {
     set('nrt-halo', this.visible.nrt);
     set('wind', this.visible.wind && this.visible.nrt);
     // flat footprints under the columns, fainter in 3D
-    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? 0.35 : ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3]);
+    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12] : ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3]);
   }
 
   private bindEvents(): void {
