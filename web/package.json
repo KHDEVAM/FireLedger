@@ -19,7 +19,7 @@
     "@mapbox/mapbox-gl-rtl-text": "0.3.0",
     "d3": "^7.9.0",
     "jspdf": "^4.2.1",
-    "maplibre-gl": "^5.24.1"
+    "maplibre-gl": "^6.21.0"
   },
   "devDependencies": {
     "@types/d3": "^7.4.3",
