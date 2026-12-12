@@ -1,4 +1,5 @@
-import maplibregl, {
+import * as maplibregl from 'maplibre-gl';
+import {
   type ExpressionSpecification,
   type GeoJSONSource,
   type LayerSpecification,
@@ -9,6 +10,13 @@ import maplibregl, {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { ageColors, tok } from '../colors';
 import type { Hotspot } from '../types';
+
+/**
+ * MapLibre 6 runs its tile worker from a separate module file. scripts/copy-sources.mjs copies it to
+ * public/vendor as .js (always served as JavaScript, which nosniff requires); the version in the URL
+ * makes browsers fetch the new file after an upgrade.
+ */
+maplibregl.setWorkerUrl(new URL(`${import.meta.env.BASE_URL}vendor/maplibre-gl-worker.js?v=${maplibregl.getVersion()}`, location.href).href);
 
 /** OpenStreetMap-based vector basemaps (OpenFreeMap) - see SOURCES.md */
 const BASEMAP = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
