@@ -1,14 +1,31 @@
-import maplibregl, { type GeoJSONSource, type Map as MlMap, type MapMouseEvent } from 'maplibre-gl';
+import maplibregl, {
+  type ExpressionSpecification,
+  type GeoJSONSource,
+  type LayerSpecification,
+  type Map as MlMap,
+  type MapLayerMouseEvent,
+  type MapMouseEvent,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// self-hosted right-to-left shaping for Arabic labels (BSD-2-Clause, see SOURCES.md)
+import rtlPluginUrl from '@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url';
 import { ageColors, tok } from '../colors';
 import type { Hotspot } from '../types';
 
-/** OpenStreetMap-based vector basemap (OpenFreeMap) - see SOURCES.md */
-const BASEMAP_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+/** OpenStreetMap-based vector basemaps (OpenFreeMap) - see SOURCES.md */
+const BASEMAP = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
 /** NASA GIBS true-color imagery (VIIRS NOAA-20 corrected reflectance) - see SOURCES.md */
 const gibsTiles = (date: string) =>
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
 const dayIso = (daysBack: number) => new Date(Date.now() - daysBack * 864e5).toISOString().slice(0, 10);
+
+/**
+ * Without this plugin MapLibre draws Arabic letter by letter, unjoined and left to right.
+ * Loaded once, lazily: only when a label in a right-to-left script is on screen.
+ */
+if (maplibregl.getRTLTextPluginStatus() === 'unavailable') {
+  void Promise.resolve(maplibregl.setRTLTextPlugin(rtlPluginUrl, true)).catch(() => undefined);
+}
 
 /**
  * Share of near-black pixels in the zoom-4 GIBS tile around a point. A day's mosaic is
@@ -38,11 +55,45 @@ async function blackShare(date: string, lon: number, lat: number): Promise<numbe
 
 type Ring = [number, number][];
 type DrawMode = 'rect' | 'poly';
+export type MapView = '3d' | '2d';
+export type LabelLang = 'en' | 'fr' | 'ar';
+type Layer = 'density' | 'nrt' | 'gibs' | 'wind';
+type DataId = 'density' | 'aoi' | 'wind' | 'nrt' | 'sketch';
 
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
 
 export function ageClass(ageH: number): number {
   return ageH < 6 ? 0 : ageH < 24 ? 1 : ageH < 48 ? 2 : 3;
+}
+
+/**
+ * Place and road names in the reader's language. In Morocco the OSM `name` tag mixes Latin,
+ * Tifinagh and Arabic, so it is only the last fallback. English and French labels get the
+ * Arabic name on a second line where OSM has one (as on Moroccan road signs); Arabic labels
+ * show the Arabic name alone.
+ */
+export function labelExpression(lang: LabelLang, multiline: boolean): ExpressionSpecification {
+  const get = (k: string): ExpressionSpecification => ['get', k];
+  const latin: ExpressionSpecification[] =
+    lang === 'fr'
+      ? [get('name:fr'), get('name:latin'), get('name_en'), get('name:en')]
+      : [get('name:en'), get('name_en'), get('name:latin')];
+  if (lang === 'ar') return ['coalesce', get('name:ar'), ...latin, get('name')] as ExpressionSpecification;
+  const primary = ['coalesce', ...latin, get('name')] as ExpressionSpecification;
+  if (!multiline) return primary;
+  return ['case', ['all', ['has', 'name:ar'], ['!=', get('name:ar'), primary]], ['concat', primary, '\n', get('name:ar')], primary];
+}
+
+export interface MapOptions {
+  dark: boolean;
+  lang: LabelLang;
+  view: MapView;
+  /** fly in from space on first load */
+  intro: boolean;
+  /** text for the hover tip over a density cell */
+  cellText: (value: number) => string;
+  /** lines for the popup of a live hotspot */
+  hotspotText: (h: { frp: number; sat: string; time: string; ageH: number }) => string[];
 }
 
 export class FireMap {
@@ -51,50 +102,155 @@ export class FireMap {
   private draw: { mode: DrawMode; pts: Ring; done: (ring: Ring) => void; cancel: () => void } | null = null;
   /** date of the GIBS mosaic in use, and the view it was chosen for */
   private imagery: { date: string; key: string } | null = null;
+  /** everything the overlays show, so a basemap change (theme) can rebuild them */
+  private data: Record<DataId, GeoJSON.GeoJSON> = { density: empty(), aoi: empty(), wind: empty(), nrt: empty(), sketch: empty() };
+  private visible: Record<Layer, boolean> = { density: true, nrt: true, gibs: false, wind: true };
+  private gibsDate = dayIso(2);
+  private opts: MapOptions;
+  private dark: boolean;
+  private lang: LabelLang;
+  private view: MapView;
+  private hoverTip: maplibregl.Popup;
 
-  constructor(el: HTMLElement, bbox: [number, number, number, number]) {
+  constructor(el: HTMLElement, bbox: [number, number, number, number], opts: MapOptions) {
+    this.opts = opts;
+    this.dark = opts.dark;
+    this.lang = opts.lang;
+    this.view = opts.view;
+    const intro = opts.intro && this.view === '3d';
     this.map = new maplibregl.Map({
       container: el,
-      style: BASEMAP_STYLE,
-      bounds: bbox,
-      fitBoundsOptions: { padding: 20 },
+      style: BASEMAP[this.dark ? 'dark' : 'light'],
+      ...(intro ? { center: [(bbox[0] + bbox[2]) / 2 - 40, 18], zoom: 1.2 } : { bounds: bbox, fitBoundsOptions: { padding: 40 } }),
+      pitch: !intro && this.view === '3d' ? 40 : 0,
+      maxPitch: 70,
       attributionControl: { compact: true },
       // needed to copy the map into the PDF briefing
-      preserveDrawingBuffer: true,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
     } as maplibregl.MapOptions);
-    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    this.map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
     this.map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }));
-    this.ready = new Promise((resolve) => this.map.on('load', () => (this.setup(), resolve())));
+    this.hoverTip = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'fl-popup', offset: 8 });
+    this.map.on('style.load', () => this.decorate());
+    this.ready = new Promise((resolve) =>
+      this.map.once('load', () => {
+        this.bindEvents();
+        resolve();
+        if (intro) this.flyIn(bbox);
+      }),
+    );
   }
 
-  private setup(): void {
-    const m = this.map;
-    m.addSource('gibs', {
-      type: 'raster',
-      tiles: [gibsTiles(dayIso(2))],
-      tileSize: 256,
-      maxzoom: 9,
-      attribution: 'Imagery: NASA GIBS / EOSDIS',
-    });
-    m.addLayer({ id: 'gibs', type: 'raster', source: 'gibs', layout: { visibility: 'none' } });
-    for (const id of ['density', 'aoi', 'wind', 'nrt', 'sketch']) m.addSource(id, { type: 'geojson', data: empty() });
-    m.addLayer({ id: 'density', type: 'fill', source: 'density', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.75, 8, 0.45, 10, 0.3] } });
-    m.addLayer({ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': tok('--fl-satellite-blue'), 'line-width': 2.5 } });
-    m.addLayer({ id: 'wind', type: 'line', source: 'wind', paint: { 'line-color': tok('--fl-ledger-navy'), 'line-width': 3, 'line-dasharray': [1.5, 1] } });
-    m.addLayer({
-      id: 'nrt',
-      type: 'circle',
-      source: 'nrt',
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4, 10, 7],
-        'circle-color': ['get', 'color'],
-        'circle-stroke-color': tok('--fl-paper'),
-        'circle-stroke-width': 1.5,
-      },
-    });
-    m.addLayer({ id: 'sketch', type: 'line', source: 'sketch', paint: { 'line-color': tok('--fl-signal-blue'), 'line-width': 2, 'line-dasharray': [2, 1] } });
-    m.addLayer({ id: 'sketch-pts', type: 'circle', source: 'sketch', paint: { 'circle-radius': 4, 'circle-color': tok('--fl-signal-blue') } });
+  /* ---------- basemap decoration: projection, sky, labels, overlays ---------- */
 
+  /** Runs on every style load (first load and theme changes). */
+  private decorate(): void {
+    const m = this.map;
+    m.setProjection({ type: this.view === '3d' ? 'globe' : 'mercator' });
+    m.setSky({
+      'sky-color': tok('--map-sky'),
+      'horizon-color': tok('--map-horizon'),
+      'fog-color': tok('--map-horizon'),
+      'sky-horizon-blend': 0.6,
+      'horizon-fog-blend': 0.6,
+      'fog-ground-blend': 0.3,
+      'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 8, 0],
+    });
+    this.applyLabels();
+
+    // fire data sits under the labels, so names stay readable; 3D columns, live points and outlines above
+    const firstSymbol = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+    m.addSource('gibs', { type: 'raster', tiles: [gibsTiles(this.gibsDate)], tileSize: 256, maxzoom: 9, attribution: 'Imagery: NASA GIBS / EOSDIS' });
+    for (const id of Object.keys(this.data) as DataId[]) m.addSource(id, { type: 'geojson', data: this.data[id] });
+    const layers: [LayerSpecification, boolean][] = [
+      [{ id: 'gibs', type: 'raster', source: 'gibs' }, true],
+      [
+        {
+          id: 'density',
+          type: 'fill',
+          source: 'density',
+          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3] },
+        },
+        true,
+      ],
+      [
+        {
+          id: 'density-3d',
+          type: 'fill-extrusion',
+          source: 'density',
+          paint: {
+            'fill-extrusion-color': ['get', 'color'],
+            // columns shrink as you zoom in, so they never hide a small area of interest
+            'fill-extrusion-height': ['interpolate', ['exponential', 2], ['zoom'], 3, ['*', ['get', 'h'], 2.2], 6, ['*', ['get', 'h'], 0.7], 10, ['*', ['get', 'h'], 0.05]],
+            'fill-extrusion-base': 0,
+            'fill-extrusion-opacity': 0.88,
+            'fill-extrusion-vertical-gradient': true,
+          },
+        },
+        false,
+      ],
+      [{ id: 'aoi-glow', type: 'line', source: 'aoi', paint: { 'line-color': tok('--fl-signal-blue'), 'line-width': 8, 'line-opacity': 0.25, 'line-blur': 4 } }, false],
+      [{ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': tok('--map-aoi'), 'line-width': 2.5 } }, false],
+      [{ id: 'wind', type: 'line', source: 'wind', paint: { 'line-color': tok('--map-wind'), 'line-width': 3, 'line-dasharray': [1.5, 1] } }, false],
+      [
+        {
+          id: 'nrt-halo',
+          type: 'circle',
+          source: 'nrt',
+          paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 7, 10, 16], 'circle-color': ['get', 'color'], 'circle-opacity': 0.22, 'circle-blur': 0.6 },
+        },
+        false,
+      ],
+      [
+        {
+          id: 'nrt',
+          type: 'circle',
+          source: 'nrt',
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 10, 7],
+            'circle-color': ['get', 'color'],
+            'circle-stroke-color': tok('--fl-paper'),
+            'circle-stroke-width': 1.5,
+            'circle-pitch-alignment': 'map',
+          },
+        },
+        false,
+      ],
+      [{ id: 'sketch', type: 'line', source: 'sketch', paint: { 'line-color': tok('--fl-signal-blue'), 'line-width': 2, 'line-dasharray': [2, 1] } }, false],
+      [{ id: 'sketch-pts', type: 'circle', source: 'sketch', paint: { 'circle-radius': 4, 'circle-color': tok('--fl-signal-blue') } }, false],
+    ];
+    for (const [layer, below] of layers) m.addLayer(layer, below ? firstSymbol : undefined);
+    this.applyVisibility();
+  }
+
+  /** Re-label every named symbol layer of the basemap in the current language. */
+  private applyLabels(): void {
+    const m = this.map;
+    for (const layer of m.getStyle().layers) {
+      if (layer.type !== 'symbol') continue;
+      const field = m.getLayoutProperty(layer.id, 'text-field');
+      if (!field || !/"name/.test(JSON.stringify(field))) continue;
+      const multiline = m.getLayoutProperty(layer.id, 'symbol-placement') !== 'line';
+      m.setLayoutProperty(layer.id, 'text-field', labelExpression(this.lang, multiline));
+    }
+  }
+
+  private applyVisibility(): void {
+    const m = this.map;
+    const set = (id: string, on: boolean) => m.getLayer(id) && m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    const is3d = this.view === '3d';
+    set('gibs', this.visible.gibs);
+    set('density', this.visible.density);
+    set('density-3d', this.visible.density && is3d);
+    set('nrt', this.visible.nrt);
+    set('nrt-halo', this.visible.nrt);
+    set('wind', this.visible.wind && this.visible.nrt);
+    // flat footprints under the columns, fainter in 3D
+    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? 0.35 : ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3]);
+  }
+
+  private bindEvents(): void {
+    const m = this.map;
     m.on('click', (e) => this.onClick(e));
     m.on('mousemove', (e) => this.onMove(e));
     m.on('dblclick', (e) => {
@@ -108,39 +264,89 @@ export class FireMap {
       if (ev.key === 'Escape') this.cancelDraw();
       if (ev.key === 'Enter' && this.draw.mode === 'poly') this.finishDraw();
     });
+
+    // hover tip over a density cell (2D fill or 3D column)
+    const onCell = (e: MapLayerMouseEvent) => {
+      if (this.draw) return;
+      const v = e.features?.[0]?.properties?.v as number | undefined;
+      if (v === undefined) return;
+      m.getCanvas().style.cursor = 'pointer';
+      this.hoverTip.setLngLat(e.lngLat).setText(this.opts.cellText(v)).addTo(m);
+    };
+    const offCell = () => {
+      if (!this.draw) m.getCanvas().style.cursor = '';
+      this.hoverTip.remove();
+    };
+    for (const id of ['density', 'density-3d']) {
+      m.on('mousemove', id, onCell);
+      m.on('mouseleave', id, offCell);
+    }
+
+    // click a live hotspot for its details
+    m.on('click', 'nrt', (e) => {
+      if (this.draw) return;
+      const p = e.features?.[0]?.properties as { frp: number; sat: string; time: string; ageH: number } | undefined;
+      if (!p) return;
+      const box = document.createElement('div');
+      this.opts.hotspotText(p).forEach((line, i) => {
+        const el = document.createElement(i === 0 ? 'strong' : 'div');
+        el.textContent = line;
+        box.appendChild(el);
+      });
+      new maplibregl.Popup({ className: 'fl-popup', offset: 10 }).setLngLat(e.lngLat).setDOMContent(box).addTo(m);
+    });
+    m.on('mouseenter', 'nrt', () => !this.draw && (m.getCanvas().style.cursor = 'pointer'));
+    m.on('mouseleave', 'nrt', () => !this.draw && (m.getCanvas().style.cursor = ''));
   }
 
-  private src(id: string): GeoJSONSource {
-    return this.map.getSource(id) as GeoJSONSource;
+  /** From space to the region: the opening shot of the 3D globe. */
+  private flyIn(bbox: [number, number, number, number]): void {
+    const cam = this.map.cameraForBounds(bbox, { padding: 40 });
+    if (!cam) return;
+    // a short pause on the whole globe, then the flight
+    setTimeout(() => this.map.flyTo({ ...cam, pitch: 42, bearing: -8, duration: 3800, curve: 1.6, essential: false }), 500);
   }
 
-  setDensity(cells: [number, number][], size: number, totals: ArrayLike<number>, color: (v: number) => string): void {
+  /* ---------- public API ---------- */
+
+  private setData(id: DataId, data: GeoJSON.GeoJSON): void {
+    this.data[id] = data;
+    (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
+  }
+
+  /**
+   * Fire density per grid cell. `scaleMax` sets the column height scale (the time-lapse keeps one
+   * scale for every month so frames are comparable).
+   */
+  setDensity(cells: [number, number][], size: number, totals: ArrayLike<number>, color: (v: number) => string, scaleMax: number): void {
     const features: GeoJSON.Feature[] = [];
+    const top = Math.max(scaleMax, 1);
     cells.forEach(([lon, lat], i) => {
       const v = totals[i];
       if (!(v > 0)) return;
       features.push({
         type: 'Feature',
-        properties: { v, color: color(v) },
+        // height in metres: square root, so a few extreme cells don't flatten the rest
+        properties: { v, color: color(v), h: Math.round(2000 + 60000 * Math.sqrt(Math.min(v / top, 1))) },
         geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]] },
       });
     });
-    this.src('density').setData({ type: 'FeatureCollection', features });
+    this.setData('density', { type: 'FeatureCollection', features });
   }
 
   setAoi(ring: Ring | null): void {
-    this.src('aoi').setData(ring ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } } : empty());
+    this.setData('aoi', ring ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } } : empty());
   }
 
   setNrt(hotspots: Hotspot[]): void {
     const colors = ageColors();
     // oldest first so the most recent detections are drawn on top
     const sorted = [...hotspots].sort((a, b) => b.ageH - a.ageH);
-    this.src('nrt').setData({
+    this.setData('nrt', {
       type: 'FeatureCollection',
       features: sorted.map((h) => ({
         type: 'Feature',
-        properties: { color: colors[ageClass(h.ageH)], frp: h.frp, sat: h.sat, time: h.time },
+        properties: { color: colors[ageClass(h.ageH)], frp: h.frp, sat: h.sat, time: h.time, ageH: h.ageH },
         geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
       })),
     });
@@ -148,12 +354,40 @@ export class FireMap {
 
   /** Indicative downwind vector from a point. */
   setWind(line: Ring | null): void {
-    this.src('wind').setData(line ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } } : empty());
+    this.setData('wind', line ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } } : empty());
   }
 
-  setVisible(layer: 'density' | 'nrt' | 'gibs' | 'wind', on: boolean): void {
+  setVisible(layer: Layer, on: boolean): void {
+    this.visible[layer] = on;
     // a box ticked before the basemap has loaded applies once the layers exist
-    void this.ready.then(() => this.map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none'));
+    void this.ready.then(() => this.applyVisibility());
+  }
+
+  getView(): MapView {
+    return this.view;
+  }
+
+  /** 3D globe with fire columns, or a flat 2D map. */
+  setView(view: MapView): void {
+    this.view = view;
+    void this.ready.then(() => {
+      this.map.setProjection({ type: view === '3d' ? 'globe' : 'mercator' });
+      this.applyVisibility();
+      this.map.easeTo({ pitch: view === '3d' ? 42 : 0, bearing: view === '3d' ? -8 : 0, duration: 900 });
+    });
+  }
+
+  /** Labels in the page language. */
+  setLanguage(lang: LabelLang): void {
+    this.lang = lang;
+    void this.ready.then(() => this.applyLabels());
+  }
+
+  /** Light or dark basemap; overlays are rebuilt by decorate() when the new style loads. */
+  setTheme(dark: boolean): void {
+    if (dark === this.dark) return;
+    this.dark = dark;
+    void this.ready.then(() => this.map.setStyle(BASEMAP[dark ? 'dark' : 'light'], { diff: false }));
   }
 
   /**
@@ -176,13 +410,14 @@ export class FireMap {
         break;
       }
     }
-    if (this.imagery?.date !== date) (this.map.getSource('gibs') as maplibregl.RasterTileSource).setTiles([gibsTiles(date)]);
+    if (this.gibsDate !== date) (this.map.getSource('gibs') as maplibregl.RasterTileSource | undefined)?.setTiles([gibsTiles(date)]);
+    this.gibsDate = date;
     this.imagery = { date, key };
     return date;
   }
 
   fit(bbox: [number, number, number, number]): void {
-    this.map.fitBounds(bbox, { padding: 30, maxZoom: 11, duration: 400 });
+    this.map.fitBounds(bbox, { padding: 40, maxZoom: 11, duration: 700, pitch: this.view === '3d' ? 42 : 0 });
   }
 
   snapshot(): string {
@@ -194,6 +429,9 @@ export class FireMap {
   startDraw(mode: DrawMode, done: (ring: Ring) => void, cancel: () => void): void {
     this.cancelDraw();
     this.draw = { mode, pts: [], done, cancel };
+    this.hoverTip.remove();
+    // drawing is done looking straight down, so corners land where they are clicked
+    if (this.map.getPitch() || this.map.getBearing()) this.map.jumpTo({ pitch: 0, bearing: 0 });
     this.map.doubleClickZoom.disable();
     this.map.getCanvas().style.cursor = 'crosshair';
     // keyboard focus for Enter / Escape, without scrolling the page under the pointer
@@ -209,7 +447,7 @@ export class FireMap {
 
   private endDraw(): void {
     this.draw = null;
-    this.src('sketch').setData(empty());
+    this.setData('sketch', empty());
     this.map.getCanvas().style.cursor = '';
     setTimeout(() => this.map.doubleClickZoom.enable(), 300);
   }
@@ -258,7 +496,7 @@ export class FireMap {
   private sketch(pts: Ring): void {
     const features: GeoJSON.Feature[] = pts.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } }));
     if (pts.length > 1) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } });
-    this.src('sketch').setData({ type: 'FeatureCollection', features });
+    this.setData('sketch', { type: 'FeatureCollection', features });
   }
 }
 

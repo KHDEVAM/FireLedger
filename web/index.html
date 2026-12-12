@@ -30,9 +30,15 @@
         <img class="brand-icon" src="/brand/icon-64.png" alt="" width="32" height="32" />
         <span class="brand-text">FireLedger</span>
       </a>
-      <p class="tagline" data-i18n="tagline">Two decades of fire, one consistent record.</p>
-      <nav class="header-tools" aria-label="Settings">
-        <a href="#methods" class="btn btn-quiet" data-i18n="nav.methods">Methods</a>
+      <nav class="site-nav" aria-label="Sections">
+        <a href="#explore" data-i18n="nav.explore">Explore</a>
+        <a href="#h-cal" data-i18n="nav.calendar">Calendar</a>
+        <a href="#h-charts" data-i18n="nav.trends">Trends</a>
+        <a href="#h-live" data-i18n="nav.live">Live</a>
+        <a href="#h-dl" data-i18n="nav.downloads">Downloads</a>
+        <a href="#methods" data-i18n="nav.methods">Methods</a>
+      </nav>
+      <div class="header-tools">
         <label class="visually-hidden" for="lang" data-i18n="lang.label">Language</label>
         <select id="lang" class="select">
           <option value="en">English</option>
@@ -40,41 +46,53 @@
           <option value="ar">العربية</option>
         </select>
         <button id="theme" class="btn btn-quiet" type="button" aria-pressed="false" data-i18n="theme.dark">Dark</button>
-      </nav>
+      </div>
     </header>
     <div class="signature" aria-hidden="true"></div>
 
-    <main id="main" class="layout">
-      <!-- ───────────── full-width map ───────────── -->
-      <div class="card map-card">
-        <div id="map" role="application" aria-label="Map"></div>
-        <div class="map-controls">
-          <fieldset class="seg">
-            <legend data-i18n="map.layers">Map layers</legend>
-            <label><input type="checkbox" id="layer-density" checked /> <span data-i18n="map.density">Harmonized density</span></label>
-            <label><input type="checkbox" id="layer-nrt" checked /> <span data-i18n="map.nrt">Live hotspots</span></label>
-            <label><input type="checkbox" id="layer-gibs" /> <span data-i18n="map.gibs">NASA true-color imagery</span><span id="gibs-date"></span></label>
-          </fieldset>
-          <div class="timelapse">
-            <button id="tl-play" class="btn" type="button" aria-pressed="false" data-i18n="map.play">Play time-lapse</button>
-            <label class="visually-hidden" for="tl-slider" data-i18n="map.month">Month</label>
-            <input id="tl-slider" type="range" min="0" max="0" value="0" disabled />
-            <output id="tl-label" for="tl-slider"></output>
-          </div>
-          <div id="map-legend" class="legend"></div>
-        </div>
-      </div>
+    <main id="main">
+      <!-- ───────────── hero: 3D globe with floating panels ───────────── -->
+      <section class="hero" id="explore" aria-labelledby="h-hero">
+        <div class="map-card">
+          <div id="map" role="application" aria-label="Map"></div>
 
-      <!-- ───────────── left column: area ───────────── -->
-      <section class="col-map" aria-labelledby="h-area">
-        <div class="card">
-          <h2 id="h-area" data-i18n="area.title">1 · Choose an area</h2>
-          <div class="field-row">
-            <div class="field grow">
+          <div class="hud hud-view glass" role="group" aria-label="Map view" data-i18n-aria="map.view">
+            <button id="view-3d" class="seg-btn" type="button" aria-pressed="true" data-i18n="map.view3d">3D globe</button>
+            <button id="view-2d" class="seg-btn" type="button" aria-pressed="false" data-i18n="map.view2d">2D map</button>
+          </div>
+
+          <div class="hud hud-dock glass map-controls">
+            <div class="dock-row">
+              <fieldset class="chips">
+                <legend class="visually-hidden" data-i18n="map.layers">Map layers</legend>
+                <label class="chip"><input type="checkbox" id="layer-density" checked /> <span data-i18n="map.density">Harmonized density</span></label>
+                <label class="chip"><input type="checkbox" id="layer-nrt" checked /> <span data-i18n="map.nrt">Live hotspots</span></label>
+                <label class="chip"><input type="checkbox" id="layer-gibs" /> <span data-i18n="map.gibs">NASA true-color imagery</span><span id="gibs-date"></span></label>
+              </fieldset>
+              <div class="timelapse">
+                <button id="tl-play" class="btn btn-primary" type="button" aria-pressed="false" data-i18n="map.play">Play time-lapse</button>
+                <label class="visually-hidden" for="tl-slider" data-i18n="map.month">Month</label>
+                <input id="tl-slider" type="range" min="0" max="0" value="0" disabled />
+                <output id="tl-label" for="tl-slider"></output>
+              </div>
+            </div>
+            <div id="map-legend" class="legend"></div>
+          </div>
+        </div>
+
+        <!-- area and dates: floats over the globe on wide screens -->
+        <aside class="col-map panel glass" aria-labelledby="h-area">
+          <div class="hero-intro">
+            <p class="eyebrow-chip" data-i18n="hero.eyebrow">NASA FIRMS · MODIS + VIIRS · since 2001</p>
+            <h1 id="h-hero" data-i18n="tagline">Two decades of fire, one consistent record.</h1>
+          </div>
+          <div class="panel-section">
+            <h2 id="h-area" data-i18n="area.title">1 · Choose an area</h2>
+            <div class="field">
               <label for="place" data-i18n="area.search">Search a place</label>
-              <form id="place-form" class="inline">
+              <form id="place-form" class="inline search">
                 <input id="place" class="input" type="search" autocomplete="off" placeholder="Chefchaouen" />
-                <button class="btn" type="submit" data-i18n="area.go">Search</button>
+                <button class="btn btn-primary" type="submit" data-i18n="area.go">Search</button>
               </form>
               <ul id="place-results" class="results" role="listbox" aria-label="Search results"></ul>
             </div>
@@ -82,44 +100,51 @@
               <label for="admin" data-i18n="area.region">Country / region</label>
               <select id="admin" class="select"></select>
             </div>
+            <div class="toolbar tools" role="group" aria-label="Draw tools">
+              <button id="draw-rect" class="btn tool" type="button"><span class="ico" aria-hidden="true">▭</span><span data-i18n="area.rect">Draw rectangle</span></button>
+              <button id="draw-poly" class="btn tool" type="button"><span class="ico" aria-hidden="true">⬠</span><span data-i18n="area.poly">Draw polygon</span></button>
+              <button id="draw-clear" class="btn btn-quiet tool" type="button"><span class="ico" aria-hidden="true">⤢</span><span data-i18n="area.reset">Whole region</span></button>
+            </div>
+            <details class="coords">
+              <summary data-i18n="area.coords">Enter coordinates</summary>
+              <form id="circle-form" class="field-row">
+                <div class="field"><label for="c-lat" data-i18n="area.lat">Latitude</label><input id="c-lat" class="input num" inputmode="decimal" placeholder="35.17" /></div>
+                <div class="field"><label for="c-lon" data-i18n="area.lon">Longitude</label><input id="c-lon" class="input num" inputmode="decimal" placeholder="-5.27" /></div>
+                <div class="field"><label for="c-km" data-i18n="area.radius">Radius (km)</label><input id="c-km" class="input num" inputmode="decimal" value="25" /></div>
+                <button class="btn" type="submit" data-i18n="area.apply">Apply</button>
+              </form>
+              <form id="bbox-form" class="field-row">
+                <div class="field grow"><label for="bbox" data-i18n="area.bbox">Bounding box W,S,E,N</label><input id="bbox" class="input num" placeholder="-6.0,34.8,-4.5,35.6" /></div>
+                <button class="btn" type="submit" data-i18n="area.apply">Apply</button>
+              </form>
+            </details>
+            <p id="draw-hint" class="hint" role="status" aria-live="polite"></p>
+            <p id="aoi-summary" class="hint aoi-summary"></p>
           </div>
-          <div class="toolbar" role="group" aria-label="Draw tools">
-            <button id="draw-rect" class="btn" type="button" data-i18n="area.rect">Draw rectangle</button>
-            <button id="draw-poly" class="btn" type="button" data-i18n="area.poly">Draw polygon</button>
-            <button id="draw-clear" class="btn btn-quiet" type="button" data-i18n="area.reset">Whole region</button>
+          <div class="panel-section">
+            <h2 data-i18n="range.title">2 · Date range</h2>
+            <div class="field-row">
+              <div class="field"><label for="from" data-i18n="range.from">From</label><input id="from" class="input" type="month" /></div>
+              <div class="field"><label for="to" data-i18n="range.to">To</label><input id="to" class="input" type="month" /></div>
+              <button id="range-all" class="btn btn-quiet" type="button" data-i18n="range.all">Full record</button>
+            </div>
           </div>
-          <details class="coords">
-            <summary data-i18n="area.coords">Enter coordinates</summary>
-            <form id="circle-form" class="field-row">
-              <div class="field"><label for="c-lat" data-i18n="area.lat">Latitude</label><input id="c-lat" class="input num" inputmode="decimal" placeholder="35.17" /></div>
-              <div class="field"><label for="c-lon" data-i18n="area.lon">Longitude</label><input id="c-lon" class="input num" inputmode="decimal" placeholder="-5.27" /></div>
-              <div class="field"><label for="c-km" data-i18n="area.radius">Radius (km)</label><input id="c-km" class="input num" inputmode="decimal" value="25" /></div>
-              <button class="btn" type="submit" data-i18n="area.apply">Apply</button>
-            </form>
-            <form id="bbox-form" class="field-row">
-              <div class="field grow"><label for="bbox" data-i18n="area.bbox">Bounding box W,S,E,N</label><input id="bbox" class="input num" placeholder="-6.0,34.8,-4.5,35.6" /></div>
-              <button class="btn" type="submit" data-i18n="area.apply">Apply</button>
-            </form>
-          </details>
-          <p id="draw-hint" class="hint" role="status" aria-live="polite"></p>
-          <p id="aoi-summary" class="hint"></p>
-        </div>
-
-        <div class="card">
-          <h2 data-i18n="range.title">2 · Date range</h2>
-          <div class="field-row">
-            <div class="field"><label for="from" data-i18n="range.from">From</label><input id="from" class="input" type="month" /></div>
-            <div class="field"><label for="to" data-i18n="range.to">To</label><input id="to" class="input" type="month" /></div>
-            <button id="range-all" class="btn btn-quiet" type="button" data-i18n="range.all">Full record</button>
-          </div>
-        </div>
+        </aside>
       </section>
 
-      <!-- ───────────── right column: analytics ───────────── -->
+      <!-- ───────────── key figures ───────────── -->
+      <section class="kpis" aria-label="Key figures" data-i18n-aria="kpi.label">
+        <div class="kpi reveal"><span class="kpi-label" data-i18n="kpi.total">Fire-cell-days in range</span><span id="kpi-total" class="kpi-value">–</span><span id="kpi-total-sub" class="kpi-sub"></span></div>
+        <div class="kpi reveal"><span class="kpi-label" data-i18n="kpi.peak">Peak burning month</span><span id="kpi-peak" class="kpi-value">–</span><span id="kpi-peak-sub" class="kpi-sub"></span></div>
+        <div class="kpi reveal"><span class="kpi-label" data-i18n="kpi.trend">Trend per year</span><span id="kpi-trend" class="kpi-value">–</span><span id="kpi-trend-sub" class="kpi-sub"></span></div>
+        <div class="kpi reveal"><span class="kpi-label" data-i18n="kpi.live">Live hotspots</span><span id="kpi-live" class="kpi-value">–</span><span id="kpi-live-sub" class="kpi-sub"></span></div>
+      </section>
+
+      <div class="dash">
       <section class="col-data">
         <div id="loading" class="banner info" role="status" aria-live="polite"></div>
 
-        <div class="card" aria-labelledby="h-now">
+        <div class="card card-now reveal" aria-labelledby="h-now">
           <h2 id="h-now" data-i18n="now.title">This month vs history</h2>
           <div class="now">
             <div class="now-main">
@@ -139,7 +164,7 @@
           <p id="normal-sentence" class="sentence"></p>
         </div>
 
-        <div class="card" aria-labelledby="h-cal">
+        <div class="card reveal" aria-labelledby="h-cal">
           <div class="card-head">
             <h2 id="h-cal" data-i18n="cal.title">Burning activity calendar</h2>
             <div class="toolbar">
@@ -169,7 +194,7 @@
           </div>
         </div>
 
-        <div class="card" aria-labelledby="h-charts">
+        <div class="card reveal" aria-labelledby="h-charts">
           <h2 id="h-charts" data-i18n="charts.title">Trends and season</h2>
           <div class="chart-grid">
             <figure class="chart-fig">
@@ -195,7 +220,7 @@
           </div>
         </div>
 
-        <div class="card" aria-labelledby="h-cmp">
+        <div class="card reveal" aria-labelledby="h-cmp">
           <h2 id="h-cmp" data-i18n="cmp.title">Compare two areas</h2>
           <p class="hint" data-i18n="cmp.hint">Pin the current area as A, then choose another area. Both use the same date range and settings.</p>
           <div class="toolbar">
@@ -205,7 +230,7 @@
           <div id="cmp-body"></div>
         </div>
 
-        <div class="card" aria-labelledby="h-live">
+        <div class="card card-live reveal" aria-labelledby="h-live">
           <div class="card-head">
             <h2 id="h-live" data-i18n="live.title">Live hotspots and advisory</h2>
             <fieldset class="seg">
@@ -219,7 +244,7 @@
           <div id="advisory"></div>
         </div>
 
-        <div class="card" aria-labelledby="h-wz">
+        <div class="card half reveal" aria-labelledby="h-wz">
           <h2 id="h-wz" data-i18n="wz.title">Watch zones</h2>
           <form id="wz-form" class="field-row">
             <div class="field grow"><label for="wz-name" data-i18n="wz.name">Name for the current area</label><input id="wz-name" class="input" maxlength="40" /></div>
@@ -233,7 +258,7 @@
           <p class="hint" data-i18n="wz.note">Zones are saved in this browser and checked against live hotspots when this page is open. E-mail alerts need the scheduled server function with the exported file.</p>
         </div>
 
-        <div class="card" aria-labelledby="h-dl">
+        <div class="card half reveal" aria-labelledby="h-dl">
           <h2 id="h-dl" data-i18n="dl.title">Downloads</h2>
           <div class="toolbar">
             <button class="btn btn-primary" data-dl="hotspots-csv" type="button" data-i18n="dl.hotspots">Raw hotspots (CSV)</button>
@@ -244,11 +269,12 @@
           <p id="dl-status" class="hint" role="status" aria-live="polite"></p>
         </div>
 
-        <div class="card prose" id="methods" aria-labelledby="h-methods">
+        <div class="card prose reveal" id="methods" aria-labelledby="h-methods">
           <h2 id="h-methods" data-i18n="methods.title">Methods in plain language</h2>
           <div id="methods-body"></div>
         </div>
       </section>
+      </div>
     </main>
 
     <footer class="site-footer">
