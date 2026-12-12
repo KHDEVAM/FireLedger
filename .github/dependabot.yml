@@ -1,0 +1,56 @@
+# Dependabot — same setup as the other KHDEVAM repos (see digiwaypro).
+#
+# - Security updates: as soon as an alert is published (ignores the schedule and the cooldown),
+#   grouped in one PR per ecosystem. Enabled by "Dependabot security updates" in repo settings.
+# - Version updates: every Monday, minor + patch grouped in one PR per ecosystem.
+# - Cooldown: a new release is only proposed once it has been public for 7 days, the window in
+#   which most malicious or broken releases get pulled.
+# - Auto-merge (workflows/ci.yml): minor/patch only, and only after every CI check passes.
+#   A merge to main is a production deploy (Amplify builds on push). Majors wait for a human.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Africa/Casablanca }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 10
+    labels: [dependencies]
+    commit-message: { prefix: "chore(deps)" }
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # Node type definitions follow the runtime major in web/.nvmrc, not the latest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: pip
+    directory: /pipeline
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Africa/Casablanca }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message: { prefix: "chore(deps)" }
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Africa/Casablanca }
+    cooldown: { default-days: 7 }
+    labels: [dependencies]
+    commit-message: { prefix: "chore(ci)" }
+    groups:
+      actions:
+        patterns: ["*"]
