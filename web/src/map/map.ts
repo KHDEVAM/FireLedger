@@ -7,8 +7,6 @@ import maplibregl, {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-// self-hosted right-to-left shaping for Arabic labels (BSD-2-Clause, see SOURCES.md)
-import rtlPluginUrl from '@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url';
 import { ageColors, tok } from '../colors';
 import type { Hotspot } from '../types';
 
@@ -23,6 +21,8 @@ const dayIso = (daysBack: number) => new Date(Date.now() - daysBack * 864e5).toI
  * Without this plugin MapLibre draws Arabic letter by letter, unjoined and left to right.
  * Loaded once, lazily: only when a label in a right-to-left script is on screen.
  */
+// @mapbox/mapbox-gl-rtl-text (BSD-2-Clause, see SOURCES.md), copied to public/vendor by scripts/copy-sources.mjs
+const rtlPluginUrl = new URL(`${import.meta.env.BASE_URL}vendor/mapbox-gl-rtl-text.js`, location.href).href;
 if (maplibregl.getRTLTextPluginStatus() === 'unavailable') {
   void Promise.resolve(maplibregl.setRTLTextPlugin(rtlPluginUrl, true)).catch(() => undefined);
 }
