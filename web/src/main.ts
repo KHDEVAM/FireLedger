@@ -16,7 +16,7 @@ import { aggregate, aoiAreaKm2, aoiBbox, aoiRing, cellTotals, decodeAoi, encodeA
 import { downloadBlob, hotspotsCsv, matrixCsv } from './export/csv';
 import { downloadPng, downloadSvg, svgToCanvas } from './export/image';
 import { fmt, getLang, isLang, monthName, setLang, t, type Lang } from './i18n';
-import { FireMap } from './map/map';
+import { FireMap, type MapView } from './map/map';
 import { fetchNrt, simulatedNrt, type NrtResult } from './nrt';
 import { buildCalendar, classify, currentCell, summarize, type Summary } from './stats';
 import type { Aoi, CalCell, CalendarModel, Series } from './types';
@@ -69,12 +69,20 @@ const ymParse = (text: string | null): number | null => {
 };
 const series = (): Series => (state.modisOnly ? 'm' : state.includeStatic ? 'a' : 'h');
 
+/** Translated name from the dictionary, or the name itself when there is no translation. */
+function placeName(prefix: 'adm' | 'region', name: string): string {
+  const key = `${prefix}.${name}`;
+  const text = t(key);
+  return text === key ? name : text;
+}
+const regionName = (): string => placeName('region', region.meta.code);
+
 function aoiName(a: Aoi = state.aoi): string {
   const f = (v: number) => v.toFixed(2);
-  if (a.kind === 'region') return t('aoi.name.region', { name: region.meta.name });
+  if (a.kind === 'region') return t('aoi.name.region', { name: regionName() });
   if (a.kind === 'bbox') return t('aoi.name.bbox', { w: f(a.bbox[0]), s: f(a.bbox[1]), e: f(a.bbox[2]), n: f(a.bbox[3]) });
   if (a.kind === 'circle') return t('aoi.name.circle', { km: fmt(a.km), lat: f(a.lat), lon: f(a.lon) });
-  return a.name ?? t('aoi.name.poly', { n: a.ring.length });
+  return a.name ? placeName('adm', a.name) : t('aoi.name.poly', { n: a.ring.length });
 }
 
 /* ------------------------------------------------------------------ analytics */
@@ -180,6 +188,19 @@ function renderCharts(): void {
   $('table-annual').innerHTML = annualTable(summary);
   $('table-season').innerHTML = seasonTable(summary, row, year);
   $('table-top').innerHTML = topTable(summary);
+  renderKpis();
+}
+
+/** The four key figures under the globe. */
+function renderKpis(): void {
+  const total = summary.annual.reduce((sum, yr) => sum + yr.total, 0);
+  $('kpi-total').textContent = fmt(Math.round(total));
+  $('kpi-total-sub').textContent = `${ymText(state.fromYm)} – ${ymText(state.toYm)}`;
+  $('kpi-peak').textContent = monthName(summary.peakMonth, 'long');
+  $('kpi-peak-sub').textContent = t('kpi.season', { n: summary.seasonLength });
+  const s = summary.trendPerYear;
+  $('kpi-trend').textContent = Number.isFinite(s) ? `${s >= 0 ? '▲' : '▼'} ${fmt(Math.abs(s))}` : '–';
+  $('kpi-trend-sub').textContent = Number.isFinite(s) ? t(summary.trendP < 0.05 ? 'kpi.trend.sig' : 'kpi.trend.nosig', { p: summary.trendP.toFixed(2) }) : '';
 }
 
 function renderMapData(singleYm: number | null = null): void {
@@ -188,7 +209,8 @@ function renderMapData(singleYm: number | null = null): void {
   const totals = singleYm ? cellTotals(m, series(), singleYm, singleYm) : cellTotals(m, series(), state.fromYm, state.toYm);
   // the time-lapse keeps one scale for all months so frames are comparable
   const scale = singleYm ? countScale(Array.from(m[series()])) : countScale(Array.from(totals));
-  map.setDensity(m.cells, m.cell_size_deg, totals, scale.color);
+  const scaleMax = singleYm ? Math.max(...Array.from(m[series()])) : Math.max(...Array.from(totals));
+  map.setDensity(m.cells, m.cell_size_deg, totals, scale.color, scaleMax);
   map.setAoi(state.aoi.kind === 'region' ? null : aoiRing(state.aoi, region.meta.bbox));
   const colors = rampColors();
   const sw = (c: string, label: string, dot = false) => `<span><span class="sw${dot ? ' dot' : ''}" style="background:${c}"></span>${label}</span>`;
@@ -373,12 +395,16 @@ function renderLive(): void {
     }
     advisory = null;
     if (nrtError) setStatus('live-status', t('live.error', { reason: nrtError }), 'warn');
+    $('kpi-live').textContent = '–';
+    $('kpi-live-sub').textContent = nrtError ? t('kpi.live.error') : t('live.loading');
     return;
   }
   const inWindow = nrt.hotspots.filter((h) => h.ageH <= state.windowH);
   if (mapReady) map.setNrt(nrt.hotspots.filter((h) => h.ageH <= Math.max(state.windowH, 48)));
   const time = nrt.fetchedUtc.slice(0, 16).replace('T', ' ');
   setStatus('live-status', t(inWindow.length ? 'live.count' : 'live.none', { count: inWindow.length, hours: state.windowH, time }), inWindow.length ? 'warn' : 'info');
+  $('kpi-live').textContent = fmt(inWindow.length);
+  $('kpi-live-sub').textContent = `${nrt.simulated ? `[${t('adv.simulated.short')}] ` : ''}${t('kpi.live.sub', { hours: state.windowH })}`;
 
   const peak = [...summary.profile].sort((a, b) => (b.median || 0) - (a.median || 0)).slice(0, summary.seasonLength || 1).map((p) => p.month);
   const ctx = {
@@ -522,8 +548,8 @@ function fillAdmin(): void {
   const select = $('admin') as HTMLSelectElement;
   const current = state.aoi.kind === 'poly' ? state.aoi.name ?? '' : '';
   select.innerHTML = '';
-  select.add(new Option(t('area.whole', { name: region.meta.name }), ''));
-  admin.forEach((a) => select.add(new Option(a.name, a.name)));
+  select.add(new Option(t('area.whole', { name: regionName() }), ''));
+  admin.forEach((a) => select.add(new Option(placeName('adm', a.name), a.name)));
   select.value = current;
 }
 
@@ -639,18 +665,65 @@ function setupControls(): void {
     }),
   );
 
+  // 3D globe or flat map
+  (['3d', '2d'] as const).forEach((view) =>
+    $(`view-${view}`).addEventListener('click', () => {
+      map.setView(view);
+      localStorage.setItem('fl-view', view);
+      syncViewButtons(view);
+    }),
+  );
+
   const langSel = $('lang') as HTMLSelectElement;
   langSel.addEventListener('change', async () => {
     await setLang(langSel.value as Lang);
     localStorage.setItem('fl-lang', langSel.value);
+    map.setLanguage(getLang());
     refreshTexts();
   });
   $('theme').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme !== 'dark';
     setTheme(dark);
     localStorage.setItem('fl-theme', dark ? 'dark' : 'light');
+    map.setTheme(dark);
     update();
   });
+}
+
+function syncViewButtons(view: MapView): void {
+  $('view-3d').setAttribute('aria-pressed', String(view === '3d'));
+  $('view-2d').setAttribute('aria-pressed', String(view === '2d'));
+}
+
+/** Cards fade in as they scroll into view; the section in view is marked in the header. */
+function setupMotion(): void {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if ('IntersectionObserver' in window && !reduce) {
+    document.documentElement.classList.add('js-reveal');
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return;
+          e.target.classList.add('in');
+          io.unobserve(e.target);
+        }),
+      { rootMargin: '0px 0px -8% 0px' },
+    );
+    document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+  }
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('.site-nav a')];
+  const targets = links.map((a) => document.querySelector(a.hash)).filter((el): el is Element => !!el);
+  if (!('IntersectionObserver' in window)) return;
+  const nav = new IntersectionObserver(
+    (entries) =>
+      entries.forEach((e) => {
+        if (!e.isIntersecting) return;
+        const id = `#${e.target.id}`;
+        links.forEach((a) => (a.hash === id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+      }),
+    { rootMargin: '-40% 0px -55% 0px' },
+  );
+  targets.forEach((el) => nav.observe(el));
 }
 
 function setTheme(dark: boolean): void {
@@ -792,11 +865,26 @@ async function start(): Promise<void> {
 
   state.aoi = decodeAoi(params.get('aoi')) ?? { kind: 'region' };
   setupRange();
-  map = new FireMap($('map'), aoiBbox(state.aoi, region.meta.bbox));
+  const view: MapView = localStorage.getItem('fl-view') === '2d' ? '2d' : '3d';
+  syncViewButtons(view);
+  map = new FireMap($('map'), aoiBbox(state.aoi, region.meta.bbox), {
+    dark: document.documentElement.dataset.theme === 'dark',
+    lang: getLang(),
+    view,
+    intro: !params.has('aoi') && !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    cellText: (v) => `${fmt(v)} ${t('unit.fcd')}`,
+    hotspotText: (h) => [
+      t('pop.title'),
+      t('pop.age', { hours: fmt(Math.round(h.ageH)) }),
+      `FRP: ${fmt(h.frp)} MW`,
+      `${t('pop.sat')}: ${h.sat}`,
+    ],
+  });
   setupArea();
   setupControls();
   setupDownloads();
   setupExtras();
+  setupMotion();
   fillAdmin();
   renderMethods();
 

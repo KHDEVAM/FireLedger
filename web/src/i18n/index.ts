@@ -32,6 +32,9 @@ export async function setLang(next: Lang): Promise<void> {
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n!);
   });
+  document.querySelectorAll<HTMLElement>('[data-i18n-aria]').forEach((el) => {
+    el.setAttribute('aria-label', t(el.dataset.i18nAria!));
+  });
 }
 
 export function monthName(month: number, style: 'long' | 'short' | 'narrow' = 'short'): string {

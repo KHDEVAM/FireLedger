@@ -32,7 +32,8 @@ export function hideTooltip(): void {
 export function followTooltip(): void {
   if (!shown) return;
   const r = shown.anchor.getBoundingClientRect();
-  if (r.bottom < 0 || r.top > window.innerHeight) hideTooltip();
+  // off screen: hide but remember it, so it comes back when a (smooth) scroll brings the cell into view
+  if (r.bottom < 0 || r.top > window.innerHeight) tooltip().hidden = true;
   else showTooltip(shown.anchor, shown.lines);
 }
 

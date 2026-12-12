@@ -61,9 +61,9 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 
 ### OpenFreeMap basemap (OpenStreetMap data)
 - Provider: OpenFreeMap; data © OpenStreetMap contributors (Official NASA: no)
-- URL: https://openfreemap.org/ — style `https://tiles.openfreemap.org/styles/positron`
-- Product / version: OpenMapTiles-schema vector tiles, Positron style
-- Used for: map basemap (`web/src/map/map.ts`).
+- URL: https://openfreemap.org/ — styles `https://tiles.openfreemap.org/styles/positron` (light theme) and `https://tiles.openfreemap.org/styles/dark` (dark theme)
+- Product / version: OpenMapTiles-schema vector tiles, Positron and Dark styles. Place labels use the OSM `name:ar`, `name:fr` and `name:en` tags for the page language (Arabic shown under the Latin name in English and French).
+- Used for: map basemap and 3D globe (`web/src/map/map.ts`).
 - License / terms: OpenStreetMap data under ODbL 1.0; OpenFreeMap is free to use without a key.
 - Required attribution text: "© OpenStreetMap contributors" and "OpenFreeMap" (shown by the map attribution control and in the footer).
 - Why needed: FIRMS provides hotspots, not a street/place basemap.
@@ -112,10 +112,11 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 
 | Library | Version | License | Used for |
 |---|---|---|---|
-| MapLibre GL JS | 4.x | BSD-3-Clause | map |
+| MapLibre GL JS | 5.x | BSD-3-Clause | map and 3D globe |
+| @mapbox/mapbox-gl-rtl-text | 0.3.0 | BSD-2-Clause | right-to-left shaping of Arabic map labels (self-hosted in `/vendor/`) |
 | D3 | 7.x | ISC | calendar and charts |
-| jsPDF | 2.x | MIT | PDF briefing and advisory |
-| Vite / TypeScript / Vitest | 5.x / 5.x / 2.x | MIT / Apache-2.0 / MIT | build and tests |
+| jsPDF | 4.x | MIT | PDF briefing and advisory |
+| Vite / TypeScript / Vitest | 7.x / 5.x / 4.x | MIT / Apache-2.0 / MIT | build and tests |
 | pandas, NumPy, PyArrow | 2.x, 2.x, ≥16 | BSD-3 / BSD-3 / Apache-2.0 | pipeline |
 | Matplotlib | 3.x | PSF-based | validation figures |
 | Requests, PyYAML, Pillow, pytest | — | Apache-2.0 / MIT / HPND / MIT | downloads, config, icons, tests |
