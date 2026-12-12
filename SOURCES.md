@@ -112,7 +112,7 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 
 | Library | Version | License | Used for |
 |---|---|---|---|
-| MapLibre GL JS | 5.x | BSD-3-Clause | map and 3D globe |
+| MapLibre GL JS | 6.x | BSD-3-Clause | map and 3D globe (tile worker self-hosted in `/vendor/`) |
 | @mapbox/mapbox-gl-rtl-text | 0.3.0 | BSD-2-Clause | right-to-left shaping of Arabic map labels (self-hosted in `/vendor/`) |
 | D3 | 7.x | ISC | calendar and charts |
 | jsPDF | 4.x | MIT | PDF briefing and advisory |
