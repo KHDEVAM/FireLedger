@@ -13,7 +13,7 @@ Live at https://fireledger.earth.
 | Folder | Content |
 |---|---|
 | `pipeline/` | Reproducible data pipeline: download → clean → fire-cell-days grid → MODIS↔VIIRS harmonization → aggregates → web tiles → validation figures |
-| `web/` | Vite + TypeScript app: MapLibre map, area drawing, calendar heatmap, Fire Season Clock, charts, live hotspots, Response & Logistics Advisory, CSV/PNG/SVG/PDF exports, English / French / Arabic |
+| `web/` | Vite + TypeScript app: MapLibre 3D globe (fire-density columns, 2D map toggle, Arabic/French/English place names), area drawing, calendar heatmap, Fire Season Clock, charts, live hotspots, Response & Logistics Advisory, CSV/PNG/SVG/PDF exports, English / French / Arabic |
 | `api/` | AWS Lambda handlers (Python): FIRMS NRT proxy, weather proxy, CSV export, scheduled refresh; `api/dev_server.py` runs them locally |
 | `infra/template.yaml`, `infra/deploy.sh` | AWS template (Lambdas, Function URLs, S3 cache, schedule) and a deploy script that needs only the AWS CLI |
 | `SOURCES.md` | Every data source, license and citation |

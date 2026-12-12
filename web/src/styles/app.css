@@ -551,7 +551,12 @@ input[type="radio"] {
 }
 .maplibregl-ctrl-top-right {
   top: 6px;
-  inset-inline-end: 6px;
+  right: 6px;
+}
+/* in Arabic the area panel sits on the right: the zoom buttons move to the left */
+:root[dir="rtl"] .maplibregl-ctrl-top-right {
+  right: auto;
+  left: 6px;
 }
 .fl-popup .maplibregl-popup-content {
   background: var(--fl-ledger-navy);
@@ -613,10 +618,8 @@ input[type="radio"] {
 /* ───────────── key figures ───────────── */
 .kpis {
   max-width: 1440px;
-  margin: -44px auto 0;
+  margin: 20px auto 0;
   padding: 0 20px;
-  position: relative;
-  z-index: 8;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
@@ -1059,9 +1062,6 @@ caption {
     top: 10px;
     inset-inline-start: 10px;
     inset-inline-end: auto;
-  }
-  .kpis {
-    margin-top: 16px;
   }
   .col-data {
     grid-template-columns: minmax(0, 1fr);

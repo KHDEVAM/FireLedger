@@ -181,9 +181,24 @@ export class FireMap {
           paint: {
             'fill-extrusion-color': ['get', 'color'],
             // columns shrink as you zoom in, so they never hide a small area of interest
-            'fill-extrusion-height': ['interpolate', ['exponential', 2], ['zoom'], 3, ['*', ['get', 'h'], 2.2], 6, ['*', ['get', 'h'], 0.7], 10, ['*', ['get', 'h'], 0.05]],
+            'fill-extrusion-height': [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              3,
+              ['*', ['get', 'h'], 2],
+              5,
+              ['get', 'h'],
+              7,
+              ['*', ['get', 'h'], 0.25],
+              9,
+              ['*', ['get', 'h'], 0.05],
+              12,
+              ['*', ['get', 'h'], 0.008],
+            ],
             'fill-extrusion-base': 0,
-            'fill-extrusion-opacity': 0.88,
+            // see-through when zoomed in, so town names under the columns stay readable
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 8, 0.55],
             'fill-extrusion-vertical-gradient': true,
           },
         },
