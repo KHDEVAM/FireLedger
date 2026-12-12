@@ -17,7 +17,7 @@
     "@fontsource/inter": "^5.0.0",
     "@fontsource/montserrat": "^5.0.0",
     "d3": "^7.9.0",
-    "jspdf": "^2.5.1",
+    "jspdf": "^4.2.1",
     "maplibre-gl": "^4.7.1"
   },
   "devDependencies": {
