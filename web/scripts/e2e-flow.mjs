@@ -158,9 +158,11 @@ await ev("document.querySelector('input[name=view][value=grid]').click()");
 
 // 9. keyboard navigation of the calendar
 await ev("(() => { const c = document.querySelector('#calendar [tabindex=\"0\"]'); c.focus(); })()");
+// focusing scrolls the page smoothly to the calendar; the tooltip shows once its cell is on screen
+await sleep(1500);
 await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
 await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
-await sleep(300);
+await sleep(800);
 check('arrow keys move through the calendar', (await ev("document.activeElement.getAttribute('data-pos')")) === `${nYears - 1}-1` && !(await ev("document.querySelector('#tooltip').hidden")), await ev("document.querySelector('#tooltip').innerText"));
 
 // 10. time-lapse
