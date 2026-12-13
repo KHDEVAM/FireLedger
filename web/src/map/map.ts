@@ -30,7 +30,7 @@ const dayIso = (daysBack: number) => new Date(Date.now() - daysBack * 864e5).toI
  * Loaded once, lazily: only when a label in a right-to-left script is on screen.
  */
 // @mapbox/mapbox-gl-rtl-text (BSD-2-Clause, see SOURCES.md), copied to public/vendor by scripts/copy-sources.mjs
-const rtlPluginUrl = new URL(`${import.meta.env.BASE_URL}vendor/mapbox-gl-rtl-text.js`, location.href).href;
+const rtlPluginUrl = new URL(`${import.meta.env.BASE_URL}vendor/mapbox-gl-rtl-text.mjs`, location.href).href;
 if (maplibregl.getRTLTextPluginStatus() === 'unavailable') {
   void Promise.resolve(maplibregl.setRTLTextPlugin(rtlPluginUrl, true)).catch(() => undefined);
 }
