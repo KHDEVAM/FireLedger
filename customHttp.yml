@@ -15,9 +15,10 @@ applications:
             value: strict-origin-when-cross-origin
           - key: Permissions-Policy
             value: geolocation=(), camera=(), microphone=()
-          # basemap (OpenFreeMap), NASA GIBS imagery, Overpass and Nominatim are the only external hosts
+          # basemap (OpenFreeMap), NASA GIBS imagery, Overpass and Nominatim are the only external hosts.
+          # 'wasm-unsafe-eval' only lets WebAssembly compile (the Arabic label shaper); JavaScript eval stays blocked.
           - key: Content-Security-Policy
-            value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov; font-src 'self' data:; worker-src 'self' blob:; child-src blob:; connect-src 'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+            value: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov; font-src 'self' data:; worker-src 'self' blob:; child-src blob:; connect-src 'self' https://tiles.openfreemap.org https://gibs.earthdata.nasa.gov https://overpass-api.de https://overpass.private.coffee https://overpass.kumi.systems https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
       - pattern: '/assets/*'
         headers:
           - key: Cache-Control
