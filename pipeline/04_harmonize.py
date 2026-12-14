@@ -93,6 +93,22 @@ def predict_table(table: pd.DataFrame, models: dict, kind: str) -> np.ndarray:
     return np.nan_to_num(out)
 
 
+def write_daily(d: pd.DataFrame, factors: pd.DataFrame, unit_of: pd.Series, ref_info: dict, aqua_from: int,
+                k_terra: float, obs_from: int, cfg: dict) -> None:
+    """Daily table. Only the MODIS-proportional part can be dated before the VIIRS era;
+    the seasonal background has no day, so daily sums are below the monthly table there."""
+    d["ym"] = d["date"].dt.year * 100 + d["date"].dt.month
+    d["unit"] = d["dcell"].map(unit_of)
+    d = d.merge(factors[["unit", "ym", "slope"]], on=["unit", "ym"], how="left")
+    switch, k = ref_info["switch_year"], ref_info["k_n20_to_snpp"]
+    ref_d = np.where(d["date"].dt.year >= (switch or 9999), d["N20"] * (k or 1.0), d["SNPP"])
+    modis_d = np.where(d["ym"] < aqua_from, d["MODIS"] * k_terra, d["MODIS"])
+    d["h"] = np.where(d["ym"] >= obs_from, ref_d, modis_d * d["slope"].fillna(0.0))
+    d["src"] = np.where(d["ym"] >= obs_from, "viirs_obs", "modis_est")
+    d = d[(d["h"] > 0) & (d["date"].dt.year >= cfg["years"]["start"])]
+    d[["dcell", "date", "variant", "h", "src"]].to_parquet(PROCESSED / "daily_grid.parquet", index=False)
+
+
 def main() -> None:
     cfg = load_config()
     g, h = cfg["grid"], cfg["harmonize"]
@@ -216,19 +232,14 @@ def main() -> None:
     PROCESSED.mkdir(parents=True, exist_ok=True)
     out.to_parquet(PROCESSED / "monthly_grid.parquet", index=False)
 
-    # ---- daily table. Only the MODIS-proportional part can be dated before the VIIRS era;
-    #      the seasonal background has no day, so daily sums are below the monthly table there.
-    d = pd.read_parquet(INTERIM / "daily_series.parquet")
-    d["ym"] = d["date"].dt.year * 100 + d["date"].dt.month
-    d["unit"] = d["dcell"].map(unit_of)
-    d = d.merge(factors[["unit", "ym", "slope"]], on=["unit", "ym"], how="left")
-    switch, k = ref_info["switch_year"], ref_info["k_n20_to_snpp"]
-    ref_d = np.where(d["date"].dt.year >= (switch or 9999), d["N20"] * (k or 1.0), d["SNPP"])
-    modis_d = np.where(d["ym"] < aqua_from, d["MODIS"] * k_terra, d["MODIS"])
-    d["h"] = np.where(d["ym"] >= obs_from, ref_d, modis_d * d["slope"].fillna(0.0))
-    d["src"] = np.where(d["ym"] >= obs_from, "viirs_obs", "modis_est")
-    d = d[(d["h"] > 0) & (d["date"].dt.year >= cfg["years"]["start"])]
-    d[["dcell", "date", "variant", "h", "src"]].to_parquet(PROCESSED / "daily_grid.parquet", index=False)
+    # ---- daily table
+    # (the worldwide run has no daily table: nothing in the app reads it)
+    daily_path = INTERIM / "daily_series.parquet"
+    d = pd.read_parquet(daily_path) if daily_path.exists() else None
+    if d is not None:
+        write_daily(d, factors, unit_of, ref_info, aqua_from, k_terra, obs_from, cfg)
+    else:
+        print("no daily_series.parquet: daily table skipped")
 
     info = {
         "target_unit": "VIIRS-equivalent fire-cell-days (0.01 degree cells, single-satellite reference)",
