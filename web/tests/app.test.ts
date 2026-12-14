@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assess, clusterHotspots, hullAreaKm2, resourcesFor, type Exposure, type Place, type Weather } from '../src/advisory/engine';
-import { aggregate, decodeAoi, encodeAoi, haversineKm, parseBbox, pointInAoi, selectCells } from '../src/data';
+import { aggregate, bboxOverlap, countriesFor, decodeAoi, encodeAoi, haversineKm, mergeRegions, parseBbox, pointInAoi, selectCells, type CountryInfo, type Region } from '../src/data';
 import { filterHotspotCsv, MATRIX_HEADER, matrixCsv } from '../src/export/csv';
 import ar from '../src/i18n/ar';
 import en from '../src/i18n/en';
@@ -235,5 +235,37 @@ describe('translations', () => {
       const mismatched = Object.keys(en).filter((k) => vars(en[k]) !== vars(dict[k]));
       expect(mismatched, `${name} placeholders differ`).toEqual([]);
     }
+  });
+});
+
+describe('worldwide data', () => {
+  const countries: CountryInfo[] = [
+    { code: 'MAR', name: 'Morocco', bbox: [-17, 21, -1, 36] },
+    { code: 'DZA', name: 'Algeria', bbox: [-9, 19, 12, 37.5] },
+    { code: 'ESP', name: 'Spain', bbox: [-18.5, 27.5, 4.5, 44] },
+    { code: 'RUS', name: 'Russia', bbox: [19, 41, 191, 82] },
+  ];
+
+  it('finds the countries an area overlaps, the one holding its centre first', () => {
+    // around Oujda: inside all three boxes; the smallest box comes first
+    expect(countriesFor(countries, [-2, 34.5, -1.8, 34.8]).map((c) => c.code)).toEqual(['MAR', 'ESP', 'DZA']);
+    expect(countriesFor(countries, [100, -10, 110, -5])).toEqual([]);
+  });
+
+  it('handles boxes that cross the antimeridian', () => {
+    expect(bboxOverlap([19, 41, 191, 82], [-175, 64, -170, 66])).toBe(true);
+    expect(bboxOverlap([19, 41, 191, 82], [-120, 64, -110, 66])).toBe(false);
+  });
+
+  it('merges countries without counting a shared border cell twice', () => {
+    const meta = { bbox: [0, 0, 1, 1] } as Region['meta'];
+    const a: Region = { meta, monthly: { cell_size_deg: 0.25, cells: [[0, 0], [0.25, 0]], c: [0, 1], ym: [202401, 202401], h: [1, 2], lo: [1, 2], hi: [1, 2], a: [1, 2], m: [0, 0] } };
+    const b: Region = { meta: { ...meta, bbox: [0, 0, 2, 2] }, monthly: { cell_size_deg: 0.25, cells: [[0.25, 0], [0.5, 0]], c: [0, 1], ym: [202401, 202401], h: [2, 5], lo: [2, 5], hi: [2, 5], a: [2, 5], m: [0, 0] } };
+    const m = mergeRegions([a, b]);
+    expect(m.monthly.cells).toEqual([[0, 0], [0.25, 0], [0.5, 0]]);
+    expect(m.monthly.h.reduce((x, y) => x + y, 0)).toBe(8);
+    expect(m.meta.bbox).toEqual([0, 0, 2, 2]);
+    const all = aggregate(m.monthly, [0, 1, 2], 'h');
+    expect(all.get(202401)?.v).toBe(8);
   });
 });
