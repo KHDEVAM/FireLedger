@@ -37,8 +37,21 @@ def read_key() -> str:
     return key
 
 
-def get_csv(url: str) -> pd.DataFrame | None:
-    for attempt in range(5):
+def wait_for_budget(key: str, below: int = 2500) -> None:
+    """A world request costs many FIRMS transactions (limit 5000 per 10 minutes): wait until enough are free."""
+    url = f"https://firms.modaps.eosdis.nasa.gov/mapserver/mapkey_status/?MAP_KEY={key}"
+    for _ in range(40):
+        try:
+            if requests.get(url, headers=UA, timeout=60).json().get("current_transactions", 0) < below:
+                return
+        except (requests.RequestException, ValueError):
+            pass
+        time.sleep(30)
+
+
+def get_csv(url: str, key: str) -> pd.DataFrame | None:
+    for attempt in range(30):
+        wait_for_budget(key)
         try:
             r = requests.get(url, headers=UA, timeout=600)
             if r.status_code == 200 and r.text.startswith("latitude"):
@@ -48,7 +61,7 @@ def get_csv(url: str) -> pd.DataFrame | None:
             print(f"    HTTP {r.status_code} {r.text[:100]!r}", flush=True)
         except requests.RequestException as err:
             print(f"    {err}", flush=True)
-        time.sleep(30 * (attempt + 1))
+        time.sleep(60)
     raise RuntimeError(f"failed: {url.split('/csv/')[0]}")
 
 
@@ -69,6 +82,9 @@ def main() -> None:
         if source not in avail.index:
             print(f"  --   {source}: not listed by data_availability")
             continue
+        if list(OUT.glob(f"tail-{source}_*.parquet")):
+            print(f"  ok   {source}: already downloaded")
+            continue
         start = max(tail_from, dt.date.fromisoformat(avail.loc[source, "min_date"]))
         if meta["proc"] == "NRT" and (meta["sat"] or "MODIS") in sp_end:
             start = max(start, sp_end[meta["sat"] or "MODIS"] + dt.timedelta(days=1))
@@ -80,7 +96,7 @@ def main() -> None:
         rows, day, t0 = 0, start, time.time()
         while day <= end:
             n = min(5, (end - day).days + 1)
-            raw = get_csv(f"{api}/area/csv/{key}/{source}/{WORLD}/{n}/{day.isoformat()}")
+            raw = get_csv(f"{api}/area/csv/{key}/{source}/{WORLD}/{n}/{day.isoformat()}", key)
             if raw is not None and len(raw):
                 df = unify_schema(raw, meta["family"], meta["sat"], meta["proc"])
                 df = df[confidence_ok(df, f["modis_min_confidence"], f["viirs_confidence"])]
@@ -93,7 +109,7 @@ def main() -> None:
                     writers[year].write_table(table.cast(writers[year].schema))
                 rows += len(df)
             day += dt.timedelta(days=n)
-            time.sleep(1)
+            print(f"    {source} up to {day - dt.timedelta(days=1)}: {rows:,} rows", flush=True)
         for year, w in writers.items():
             w.close()
             (OUT / f"tail-{source}_{year}.part").replace(OUT / f"tail-{source}_{year}.parquet")
