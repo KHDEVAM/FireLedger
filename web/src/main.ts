@@ -16,7 +16,7 @@ import { aggregate, aoiAreaKm2, aoiBbox, aoiRing, cellTotals, decodeAoi, encodeA
 import { downloadBlob, hotspotsCsv, matrixCsv } from './export/csv';
 import { downloadPng, downloadSvg, svgToCanvas } from './export/image';
 import { fmt, getLang, isLang, monthName, setLang, t, type Lang } from './i18n';
-import { FireMap, type MapView } from './map/map';
+import { type Basemap, FireMap, type MapView } from './map/map';
 import { fetchNrt, simulatedNrt, type NrtResult } from './nrt';
 import { buildCalendar, classify, currentCell, summarize, type Summary } from './stats';
 import type { Aoi, CalCell, CalendarModel, Series } from './types';
@@ -673,6 +673,15 @@ function setupControls(): void {
       syncViewButtons(view);
     }),
   );
+  // cloud-free satellite imagery or the vector map
+  (['sat', 'map'] as const).forEach((id) =>
+    $(`base-${id}`).addEventListener('click', () => {
+      const base: Basemap = id === 'sat' ? 'satellite' : 'map';
+      map.setBase(base);
+      localStorage.setItem('fl-base', base);
+      syncBaseButtons(base);
+    }),
+  );
 
   const langSel = $('lang') as HTMLSelectElement;
   langSel.addEventListener('change', async () => {
@@ -688,6 +697,40 @@ function setupControls(): void {
     map.setTheme(dark);
     update();
   });
+}
+
+function syncBaseButtons(base: Basemap): void {
+  $('base-sat').setAttribute('aria-pressed', String(base === 'satellite'));
+  $('base-map').setAttribute('aria-pressed', String(base === 'map'));
+}
+
+/**
+ * Edges of the map hidden by the floating panels (area panel, layer dock, view switch), so the
+ * camera frames an area in the visible part of the map. Panels that sit below the map on phones
+ * cover nothing.
+ */
+function mapPadding(): { top: number; right: number; bottom: number; left: number } {
+  const box = $('map').getBoundingClientRect();
+  const pad = { top: 24, right: 24, bottom: 24, left: 24 };
+  for (const el of document.querySelectorAll<HTMLElement>('.hero .panel, .hero .hud-dock, .hero .hud-view')) {
+    if (getComputedStyle(el).position !== 'absolute') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.bottom <= box.top || r.top >= box.bottom) continue;
+    const gap = 24;
+    // an element is attached to the edge it is closest to
+    const dist = { left: r.left - box.left, right: box.right - r.right, top: r.top - box.top, bottom: box.bottom - r.bottom };
+    const tall = r.height > box.height * 0.5;
+    if (tall) {
+      if (dist.left <= dist.right) pad.left = Math.max(pad.left, r.right - box.left + gap);
+      else pad.right = Math.max(pad.right, box.right - r.left + gap);
+    } else if (dist.top <= dist.bottom) pad.top = Math.max(pad.top, r.bottom - box.top + gap);
+    else pad.bottom = Math.max(pad.bottom, box.bottom - r.top + gap);
+  }
+  // never leave less than a third of the map to frame in
+  const maxX = box.width * 0.66, maxY = box.height * 0.66;
+  if (pad.left + pad.right > maxX) { const k = maxX / (pad.left + pad.right); pad.left *= k; pad.right *= k; }
+  if (pad.top + pad.bottom > maxY) { const k = maxY / (pad.top + pad.bottom); pad.top *= k; pad.bottom *= k; }
+  return pad;
 }
 
 function syncViewButtons(view: MapView): void {
@@ -866,11 +909,15 @@ async function start(): Promise<void> {
   state.aoi = decodeAoi(params.get('aoi')) ?? { kind: 'region' };
   setupRange();
   const view: MapView = localStorage.getItem('fl-view') === '2d' ? '2d' : '3d';
+  const base: Basemap = localStorage.getItem('fl-base') === 'map' ? 'map' : 'satellite';
+  syncBaseButtons(base);
   syncViewButtons(view);
   map = new FireMap($('map'), aoiBbox(state.aoi, region.meta.bbox), {
     dark: document.documentElement.dataset.theme === 'dark',
     lang: getLang(),
     view,
+    base,
+    padding: mapPadding,
     intro: !params.has('aoi') && !matchMedia('(prefers-reduced-motion: reduce)').matches,
     cellText: (v) => `${fmt(v)} ${t('unit.fcd')}`,
     hotspotText: (h) => [
