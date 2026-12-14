@@ -134,8 +134,8 @@ def main() -> None:
                 for r in cov.fillna("").itertuples() if r.status != "ok"]
     shared = {
         "years": years,
-        "data_start": record["data_start"],
-        "data_end": record["data_end"],
+        "data_start": record["data_start"][:10],
+        "data_end": record["data_end"][:10],
         "baseline": [cfg["baseline"]["start"], cfg["baseline"]["end"]],
         "coverage": coverage,
         "harmonization": {k: harm[k] for k in ["target_unit", "viirs_observed_from", "viirs_reference",

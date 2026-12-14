@@ -115,7 +115,7 @@ def main() -> None:
     wide.to_parquet(G / "constellation.parquet", index=False)
     (const.groupby(["year", "family"], as_index=False)["detections"].sum()
           .to_csv(G / "raw_counts.csv", index=False))
-    record = {"data_start": str(const["first"].min()), "data_end": str(const["last"].max()), "years": years}
+    record = {"data_start": str(const["first"].min())[:10], "data_end": str(const["last"].max())[:10], "years": sorted(years)}
     (G / "record.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
     con.close()
     (G / "work.duckdb").unlink(missing_ok=True)
