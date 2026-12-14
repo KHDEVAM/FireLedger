@@ -23,19 +23,20 @@ NASA does not endorse any non-U.S. Government entity and is not responsible for 
 - URL: https://firms.modaps.eosdis.nasa.gov/
 - Used for: every hotspot in the app — the harmonized calendar, the density map, the raw hotspot CSV, live hotspots and the advisory.
 - Access methods:
-  - **Yearly country files** (history, no key): `https://firms.modaps.eosdis.nasa.gov/data/country/<sensor>/<year>/<sensor>_<year>_<Country>.csv` — `pipeline/01_download.py`
-  - **Area API** (live hotspots and the recent tail, MAP_KEY kept server-side): `https://firms.modaps.eosdis.nasa.gov/api/area/csv/...` — `api/common/firms.py`, `pipeline/01_download.py`
+  - **Yearly worldwide archives** (history of every country, no key): `https://firms.modaps.eosdis.nasa.gov/data/country/zips/<sensor>_<year>_all_countries.zip` (one CSV per country inside) — `pipeline/g01_download_global.py`. Accessed 2026-12-14.
+  - **Yearly country files** (single-country runs, and the raw-hotspot links shown in the app): `https://firms.modaps.eosdis.nasa.gov/data/country/<sensor>/<year>/<sensor>_<year>_<Country>.csv` — `pipeline/01_download.py`
+  - **Area API** (live hotspots and the recent tail, MAP_KEY kept server-side): `https://firms.modaps.eosdis.nasa.gov/api/area/csv/...` — `api/common/firms.py`, `pipeline/01_download.py`; the 2026 tail of the worldwide record uses the world box in 5-day windows, paced by the key's transaction budget (`pipeline/g02_tail_global.py`)
   - **Data availability API**: `https://firms.modaps.eosdis.nasa.gov/api/data_availability/` — `pipeline/01_download.py`
 - License / terms: NASA open data policy; acknowledgment above.
 - Required attribution text: the FIRMS acknowledgment above.
 
 | Product | Short name | DOI | Record used |
 |---|---|---|---|
-| MODIS C6.1 standard (archive) active fire, Terra + Aqua | MCD14ML | `10.5067/FIRMS/MODIS/MCD14ML` | Morocco, Dec 2000 → Aug 2026 |
-| MODIS C6.1 NRT active fire, Terra + Aqua | MCD14DL | `10.5067/FIRMS/MODIS/MCD14DL.NRT.0061` | Morocco, Sep → 14 Nov 2026; live hotspots |
-| VIIRS 375 m, Suomi NPP | VNP14IMGT / VNP14IMGTDL_NRT | `10.5067/FIRMS/VIIRS/VNP14IMGT_NRT.002` | Morocco, 20 Jan 2012 → 31 Jul 2026, standard processing only (S-NPP ended 2 Nov 2026; its NRT feed is not used) |
-| VIIRS 375 m, NOAA-20 | VJ114IMGT / VJ114IMGTDL_NRT | `10.5067/FIRMS/VIIRS/VJ114IMGT_NRT.002` | Morocco, Apr 2018 → 14 Nov 2026 (NRT from Aug 2026); live hotspots |
-| VIIRS 375 m, NOAA-21 | VJ214IMGTDL_NRT | `10.5067/VIIRS/VJ214IMG_NRT.002` | Morocco, Jan → 14 Nov 2026 (standard to Jul, then NRT); live hotspots |
+| MODIS C6.1 standard (archive) active fire, Terra + Aqua | MCD14ML | `10.5067/FIRMS/MODIS/MCD14ML` | Worldwide, Nov 2000 → 31 Oct 2026 |
+| MODIS C6.1 NRT active fire, Terra + Aqua | MCD14DL | `10.5067/FIRMS/MODIS/MCD14DL.NRT.0061` | Worldwide, 1 Nov → 14 Dec 2026; live hotspots |
+| VIIRS 375 m, Suomi NPP | VNP14IMGT / VNP14IMGTDL_NRT | `10.5067/FIRMS/VIIRS/VNP14IMGT_NRT.002` | Worldwide, 20 Jan 2012 → 31 Dec 2025 (yearly archives; the harmonized record uses it until 2018). S-NPP ended 2 Nov 2026; its NRT feed is not used |
+| VIIRS 375 m, NOAA-20 | VJ114IMGT / VJ114IMGTDL_NRT | `10.5067/FIRMS/VIIRS/VJ114IMGT_NRT.002` | Worldwide, 2018 → 14 Dec 2026 (standard to 31 Aug 2026, then NRT); the reference satellite from 2019; live hotspots |
+| VIIRS 375 m, NOAA-21 | VJ214IMGTDL_NRT | `10.5067/VIIRS/VJ214IMG_NRT.002` | Live hotspots only (not part of the worldwide harmonized record) |
 
 MODIS Collection 6.1 replaced Collection 6 (`10.5067/FIRMS/MODIS/MCD14DL.NRT.006`) in April 2021; C6.1 is cited for current data.
 
@@ -80,10 +81,10 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 
 ### geoBoundaries — admin-1 regions
 - Provider: geoBoundaries (William & Mary geoLab) (Official NASA: no)
-- URL: https://www.geoboundaries.org/ — API `https://www.geoboundaries.org/api/current/gbOpen/MAR/ADM1/`
-- Product / version: gbOpen, MAR ADM1, boundary ID `MAR-ADM1-70788906` (12 regions, year represented 2017; source "OpenStreetMap, Wambacher")
-- Used for: the "Country / region" list (`pipeline/08_boundaries.py` → `web/public/data/MAR/adm1.json`, simplified outlines), and for clipping the 2026 area-API rows to the country (`pipeline/01_download.py`, `pipeline/02_clean.py`).
-- License / terms: Open Data Commons Open Database License 1.0 for this boundary (OpenStreetMap-derived).
+- URL: https://www.geoboundaries.org/ — API `https://www.geoboundaries.org/api/current/gbOpen/<ISO3>/ADM1/`
+- Product / version: gbOpen ADM1, simplified geometry, for every country that has one (197 of the 238 countries in the record; accessed 2026-12-14). Morocco: boundary ID `MAR-ADM1-70788906` (12 regions, year represented 2017; source "OpenStreetMap, Wambacher").
+- Used for: the "Region" list of each country (`pipeline/g06_export_global.py` and `pipeline/08_boundaries.py` → `<ISO3>/adm1.json`, simplified outlines), and for clipping single-country area-API rows (`pipeline/01_download.py`, `pipeline/02_clean.py`).
+- License / terms: per boundary, as stated in its geoBoundaries metadata (mostly Open Data Commons ODbL 1.0 or CC BY 4.0; some sources have other open licenses). The metadata of each boundary lists its license and source.
 - Required attribution text: "Boundaries: geoBoundaries, © OpenStreetMap contributors (ODbL)". Citation: Runfola, D. et al. (2020) geoBoundaries: A global database of political administrative boundaries. *PLoS ONE* 15(4): e0231866. doi:10.1371/journal.pone.0231866
 - Why needed: NASA FIRMS has no administrative boundaries. Boundaries are for area selection only and imply no position on any territory.
 
@@ -127,7 +128,9 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 | D3 | 7.x | ISC | calendar and charts |
 | jsPDF | 4.x | MIT | PDF briefing and advisory |
 | Vite / TypeScript / Vitest | 7.x / 5.x / 4.x | MIT / Apache-2.0 / MIT | build and tests |
-| pandas, NumPy, PyArrow | 2.x, 2.x, ≥16 | BSD-3 / BSD-3 / Apache-2.0 | pipeline |
+| pandas, NumPy, PyArrow | 3.x, 2.x, ≥16 | BSD-3 / BSD-3 / Apache-2.0 | pipeline |
+| DuckDB | ≥1.1 | MIT | worldwide gridding, out of core (`pipeline/g03_grid_global.py`) |
+| pycountry | ≥24.6 | LGPL-2.1 | ISO country codes for the FIRMS country names (`pipeline/g06_export_global.py`); ISO 3166 data from the Debian iso-codes project |
 | Matplotlib | 3.x | PSF-based | validation figures |
 | Requests, PyYAML, Pillow, pytest | — | Apache-2.0 / MIT / HPND / MIT | downloads, config, icons, tests |
 
