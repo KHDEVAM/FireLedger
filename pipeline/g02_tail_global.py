@@ -7,10 +7,16 @@ and the confidence filter. Country is left empty: g03_grid_global.py keeps a tai
 row only if its 0.25 degree cell is a land cell of the yearly country files.
 Never uses VIIRS_SNPP_NRT (that feed ended on 2 Nov 2026). Needs FIRMS_MAP_KEY.
 
+By default only MODIS and NOAA-20 are fetched: since the switch year (2019) the
+harmonized record is NOAA-20 scaled to S-NPP, so S-NPP and NOAA-21 rows of the
+tail would not change any value the app shows, and each world request is costly
+in FIRMS transactions. `--sources all` fetches every tail source of config.yaml.
+
 Output: data/interim/global/clean/tail-<SOURCE>_<year>.parquet
 """
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import io
 import time
@@ -67,6 +73,9 @@ def get_csv(url: str, key: str) -> pd.DataFrame | None:
 
 def main() -> None:
     cfg = load_config()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sources", default="MODIS_SP,MODIS_NRT,VIIRS_NOAA20_SP,VIIRS_NOAA20_NRT")
+    wanted = ap.parse_args().sources
     key = read_key()
     api = cfg["sources"]["api_base"]
     f = cfg["filters"]
@@ -79,6 +88,8 @@ def main() -> None:
               for s, m in sources.items() if m["proc"] == "SP" and s in avail.index}
     print(f"tail from {tail_from}; last SP day per satellite: { {k: str(v) for k, v in sp_end.items()} }")
     for source, meta in sources.items():
+        if wanted != "all" and source not in wanted.split(","):
+            continue
         if source not in avail.index:
             print(f"  --   {source}: not listed by data_availability")
             continue
