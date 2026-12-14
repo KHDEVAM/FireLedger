@@ -45,12 +45,54 @@ export async function loadIndex(): Promise<WorldIndex> {
 
 export const loadWorld = (): Promise<World | null> => json<World>(`${base}/world.json`).catch(() => null);
 
+/** monthly.json format 2 (pipeline/g06_export_global.py): run-length months, cell steps, sparse bands. */
+interface MonthlyV2 {
+  v: 2;
+  cell_size_deg: number;
+  cells: [number, number][];
+  runs: [number, number][];
+  c: number[];
+  h: number[];
+  m: number[];
+  nb: number;
+  lo: number[];
+  hi: number[];
+  ai: number[];
+  av: number[];
+}
+
+/** Both file formats as the flat row table the analytics use. */
+export function expandMonthly(raw: Monthly | MonthlyV2): Monthly {
+  if (!('v' in raw) || raw.v !== 2) return raw as Monthly;
+  const n = raw.h.length;
+  const out: Monthly = { cell_size_deg: raw.cell_size_deg, cells: raw.cells, c: new Array(n), ym: new Array(n), h: raw.h, lo: new Array(n), hi: new Array(n), a: raw.h.slice(), m: raw.m };
+  let row = 0;
+  for (const [ym, count] of raw.runs) {
+    let cell = 0;
+    for (let k = 0; k < count; k++, row++) {
+      cell = k === 0 ? raw.c[row] : cell + raw.c[row];
+      out.c[row] = cell;
+      out.ym[row] = ym;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    out.lo[i] = i < raw.nb ? raw.lo[i] : raw.h[i];
+    out.hi[i] = i < raw.nb ? raw.hi[i] : raw.h[i];
+  }
+  let at = 0;
+  raw.ai.forEach((d, k) => {
+    at += d;
+    out.a[at] = raw.av[k];
+  });
+  return out;
+}
+
 const regionCache = new Map<string, Promise<Region>>();
 
 export function loadRegion(code: string): Promise<Region> {
   let p = regionCache.get(code);
   if (!p) {
-    p = Promise.all([json<Meta>(`${base}/${code}/meta.json`), json<Monthly>(`${base}/${code}/monthly.json`)]).then(([meta, monthly]) => ({ meta, monthly }));
+    p = Promise.all([json<Meta>(`${base}/${code}/meta.json`), json<Monthly | MonthlyV2>(`${base}/${code}/monthly.json`)]).then(([meta, monthly]) => ({ meta, monthly: expandMonthly(monthly) }));
     // a failed request may be retried later
     p.catch(() => regionCache.delete(code));
     regionCache.set(code, p);

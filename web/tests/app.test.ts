@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assess, clusterHotspots, hullAreaKm2, resourcesFor, type Exposure, type Place, type Weather } from '../src/advisory/engine';
-import { aggregate, bboxOverlap, countriesFor, decodeAoi, encodeAoi, haversineKm, mergeRegions, parseBbox, pointInAoi, selectCells, type CountryInfo, type Region } from '../src/data';
+import { aggregate, bboxOverlap, countriesFor, decodeAoi, encodeAoi, expandMonthly, haversineKm, mergeRegions, parseBbox, pointInAoi, selectCells, type CountryInfo, type Region } from '../src/data';
 import { filterHotspotCsv, MATRIX_HEADER, matrixCsv } from '../src/export/csv';
 import ar from '../src/i18n/ar';
 import en from '../src/i18n/en';
@@ -267,5 +267,16 @@ describe('worldwide data', () => {
     expect(m.meta.bbox).toEqual([0, 0, 2, 2]);
     const all = aggregate(m.monthly, [0, 1, 2], 'h');
     expect(all.get(202401)?.v).toBe(8);
+  });
+
+  it('expands the compact monthly format', () => {
+    // rows: 200101 cells 0 and 2 (backcast, with bands), 202401 cells 1 and 2; one row with static sources
+    const v2 = { v: 2 as const, cell_size_deg: 0.25, cells: [[0, 0], [0.25, 0], [0.5, 0]] as [number, number][], runs: [[200101, 2], [202401, 2]] as [number, number][], c: [0, 2, 1, 1], h: [1, 2, 3, 4], m: [1, 1, 0, 0], nb: 2, lo: [0.5, 1], hi: [2, 4], ai: [3], av: [9] };
+    const m = expandMonthly(v2);
+    expect(m.c).toEqual([0, 2, 1, 2]);
+    expect(m.ym).toEqual([200101, 200101, 202401, 202401]);
+    expect(m.lo).toEqual([0.5, 1, 3, 4]);
+    expect(m.hi).toEqual([2, 4, 3, 4]);
+    expect(m.a).toEqual([1, 2, 3, 9]);
   });
 });

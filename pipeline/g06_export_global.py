@@ -43,6 +43,11 @@ ALIASES = {
     "Turkey": "TUR", "Vatican City": "VAT", "Venezuela": "VEN", "Vietnam": "VNM", "Bahamas": "BHS",
     "The Bahamas": "BHS", "Northern Cyprus": "CYP", "Somaliland": "SOM", "Western Sahara": "ESH",
     "Falkland Islands": "FLK", "Saint Helena": "SHN", "Reunion": "REU", "Curacao": "CUW",
+    "Republic of Korea": "KOR", "Dem Rep Korea": "PRK", "Cote d Ivoire": "CIV", "Lao PDR": "LAO",
+    "Macedonia Former Yugoslav Republic of": "MKD", "Faeroe Islands": "FRO", "Saint-Barthelemy": "BLM",
+    "Saint-Martin": "MAF", "Sint Maarten": "SXM", "French Southern and Antarctic Lands": "ATF",
+    "Heard I and McDonald Islands": "HMD", "South Georgia and South Sandwich Islands": "SGS",
+    "United States Virgin Islands": "VIR", "Wallis and Futuna Islands": "WLF",
 }
 
 
@@ -65,6 +70,28 @@ def iso_of(name: str) -> tuple[str, str, str] | None:
 
 def r1(s) -> list[float]:
     return [round(float(v), 1) for v in s]
+
+
+def compact(rows: pd.DataFrame, pos: dict, obs_from: int) -> dict:
+    """Format 2 of monthly.json (web/src/data.ts expands it). Rows sorted by month, then cell:
+    `runs` [[ym, n], ...]; `c` cell index as the step from the previous row of the same month;
+    `h`, `m` per row; `lo`/`hi` only for the first `nb` rows (backcast months; later they equal h);
+    `a` (static sources included) only where it differs from h: `ai` row steps, `av` values."""
+    rows = rows.sort_values(["ym", "dcell"])
+    idx = rows["dcell"].map(pos).to_numpy()
+    ym = rows["ym"].to_numpy()
+    new_run = np.r_[True, ym[1:] != ym[:-1]]
+    step = np.where(new_run, idx, idx - np.r_[0, idx[:-1]])
+    starts = np.flatnonzero(new_run)
+    runs = [[int(ym[i]), int(n)] for i, n in zip(starts, np.diff(np.r_[starts, len(ym)]))]
+    h, a = np.round(rows["h"].to_numpy(), 1), np.round(rows["a"].to_numpy(), 1)
+    nb = int((ym < obs_from).sum())
+    diff = np.flatnonzero(a != h)
+    return {
+        "v": 2, "runs": runs, "c": [int(v) for v in step], "h": r1(h), "m": r1(rows["modis"]),
+        "nb": nb, "lo": r1(rows["lo"].to_numpy()[:nb]), "hi": r1(rows["hi"].to_numpy()[:nb]),
+        "ai": [int(v) for v in np.diff(np.r_[0, diff])], "av": r1(a[diff]),
+    }
 
 
 def adm1(iso: str) -> list | None:
@@ -165,6 +192,7 @@ def main() -> None:
         print("UNRESOLVED country names (skipped):", missing)
     cc["iso3"] = cc["country"].map(lambda n: resolved[n][0] if resolved[n] else None)
     cc = cc.dropna(subset=["iso3"]).drop_duplicates(["dcell", "iso3"])
+    obs_from = int(harm["viirs_observed_from"].replace("-", ""))
     index, total = [], 0
     by_cell = t.groupby("dcell").indices
     for iso3, part in cc.groupby("iso3"):
@@ -178,9 +206,7 @@ def main() -> None:
         monthly = {
             "cell_size_deg": size,
             "cells": [[round(float(x), 4), round(float(y), 4)] for x, y in zip(sw_lon, sw_lat)],
-            "c": [pos[int(c)] for c in rows["dcell"]],
-            "ym": [int(v) for v in rows["ym"]],
-            "h": r1(rows["h"]), "lo": r1(rows["lo"]), "hi": r1(rows["hi"]), "a": r1(rows["a"]), "m": r1(rows["modis"]),
+            **compact(rows, pos, obs_from),
         }
         iso2, name = next((v[1], v[2]) for v in resolved.values() if v and v[0] == iso3)
         bbox = bbox_of(sw_lon, sw_lat, size)
