@@ -17,6 +17,7 @@ cell_country.parquet (display cell -> FIRMS country file names), raw_counts.csv,
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import duckdb
@@ -48,6 +49,15 @@ def main() -> None:
     for year in years:
         t0 = time.time()
         paths = [str(p) for p in files if p.stem.endswith(f"_{year}")]
+        out = G / "parts" / f"monthly_{year}.parquet"
+        cc = G / "parts" / f"country_{year}.parquet"
+        monthly_parts.append(str(out))
+        country_parts.append(str(cc))
+        # a year already gridded from the same inputs is reused
+        if out.exists() and out.stat().st_mtime > max(os.path.getmtime(p) for p in paths):
+            con.execute(f"INSERT INTO land SELECT DISTINCT dcell FROM read_parquet('{cc}') EXCEPT SELECT dcell FROM land")
+            print(f"  {year}: reused", flush=True)
+            continue
         src = "read_parquet([" + ",".join(f"'{p}'" for p in paths) + "])"
         # same snapping as lib.fine_cell: round to 1e-5 degree, floor with a tiny epsilon, clip
         con.execute(f"""
@@ -70,7 +80,6 @@ def main() -> None:
                         FROM d WHERE family = 'VIIRS' AND sat IN ('N', 'N20', 'N21')
             )""")
         pivot = ", ".join(f"sum(CASE WHEN series = '{s}' THEN n ELSE 0 END)::INTEGER AS {s}" for s in SERIES)
-        out = G / "parts" / f"monthly_{year}.parquet"
         out.parent.mkdir(exist_ok=True)
         con.execute(f"""
             COPY (
@@ -85,12 +94,9 @@ def main() -> None:
               SELECT dcell::INTEGER AS dcell, year::SMALLINT AS year, month::TINYINT AS month, variant, {pivot}
               FROM n GROUP BY dcell, year, month, variant
             ) TO '{out}' (FORMAT parquet, COMPRESSION zstd)""")
-        monthly_parts.append(str(out))
-        cc = G / "parts" / f"country_{year}.parquet"
         con.execute(f"""COPY (SELECT DISTINCT (r // {factor}) * {ncol // factor} + (c // {factor}) AS dcell, country
                               FROM d WHERE country <> '') TO '{cc}' (FORMAT parquet)""")
         con.execute(f"INSERT INTO land SELECT DISTINCT dcell FROM read_parquet('{cc}') EXCEPT SELECT dcell FROM land")
-        country_parts.append(str(cc))
         cs = G / "parts" / f"const_{year}.parquet"
         con.execute(f"""COPY (SELECT year(date) AS year, month(date) AS month, family, count(DISTINCT sat) AS sats,
                                count(*) AS detections, min(date) AS first, max(date) AS last
