@@ -16,7 +16,7 @@
     "@fontsource/cairo": "^5.3.1",
     "@fontsource/inter": "^5.3.1",
     "@fontsource/montserrat": "^5.3.1",
-    "@mapbox/mapbox-gl-rtl-text": "0.3.0",
+    "@mapbox/mapbox-gl-rtl-text": "1.0.0",
     "d3": "^7.9.0",
     "jspdf": "^4.2.1",
     "maplibre-gl": "^6.21.0"
