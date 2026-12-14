@@ -13,9 +13,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource/cairo": "^5.0.0",
-    "@fontsource/inter": "^5.0.0",
-    "@fontsource/montserrat": "^5.0.0",
+    "@fontsource/cairo": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
     "@mapbox/mapbox-gl-rtl-text": "0.3.0",
     "d3": "^7.9.0",
     "jspdf": "^4.2.1",
