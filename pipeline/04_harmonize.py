@@ -109,10 +109,19 @@ def write_daily(d: pd.DataFrame, factors: pd.DataFrame, unit_of: pd.Series, ref_
     d[["dcell", "date", "variant", "h", "src"]].to_parquet(PROCESSED / "daily_grid.parquet", index=False)
 
 
+def step(name: str) -> None:
+    """Progress and peak memory (the worldwide run is large)."""
+    import resource
+    print(f"  [{name}] peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB", flush=True)
+
+
 def main() -> None:
     cfg = load_config()
     g, h = cfg["grid"], cfg["harmonize"]
     m = pd.read_parquet(INTERIM / "monthly_series.parquet")
+    # compact types: the worldwide table has ~25 million rows
+    m["variant"] = m["variant"].astype("category")
+    step("read monthly series")
     m, ref_info = build_reference(m)
     m["ym"] = m["year"] * 100 + m["month"]
 
@@ -139,8 +148,10 @@ def main() -> None:
     cells = assign_units(m[["dcell", "r1", "r5"]].drop_duplicates(), overlap, cfg)
     unit_of = cells.set_index("dcell")["unit"]
     units = sorted(cells["unit"].unique())
-    m["unit"] = m["dcell"].map(unit_of)
-    overlap = overlap.assign(unit=overlap["dcell"].map(unit_of))
+    unit_of = unit_of.astype("category")
+    m["unit"] = m["dcell"].map(unit_of).astype(unit_of.dtype)
+    overlap = overlap.assign(unit=overlap["dcell"].map(unit_of).astype(unit_of.dtype))
+    step("calibration units")
     yms = sorted({y * 100 + mo for y in overlap_years for mo in range(1, 13) if y * 100 + mo >= obs_from})
     ut = unit_table(overlap, units, yms)
 
@@ -153,6 +164,7 @@ def main() -> None:
             test[kind] = predict_table(test, models, kind)
         cv.append(test)
     cv = pd.concat(cv, ignore_index=True)
+    step("cross-validation")
     dom = cv.groupby("ym")[["MODIS", "ref"] + KINDS].sum().reset_index()
     dom["year"] = dom["ym"] // 100
 
@@ -226,7 +238,16 @@ def main() -> None:
     obs = m[m["ym"] >= obs_from].assign(h=lambda d: d["ref"], lo=lambda d: d["ref"], hi=lambda d: d["ref"],
                                         src="viirs_obs")
     obs = obs.rename(columns={"modis_raw": "modis", "ref": "viirs_ref", "VIIRS": "viirs_union"})
-    out = pd.concat([backcast("veg")[cols], backcast("all")[cols], obs[cols]], ignore_index=True)
+    step("before backcast")
+    parts = [backcast("veg")[cols]]
+    step("backcast veg")
+    parts.append(backcast("all")[cols])
+    step("backcast all")
+    parts.append(obs[cols])
+    del obs
+    out = pd.concat(parts, ignore_index=True)
+    del parts
+    step("concat")
     out = out[(out["h"] > 0) | (out["modis"] > 0) | (out["viirs_union"] > 0)]
     out = out.sort_values(["variant", "year", "month", "dcell"]).reset_index(drop=True)
     PROCESSED.mkdir(parents=True, exist_ok=True)
