@@ -18,8 +18,18 @@ import type { Hotspot } from '../types';
  */
 maplibregl.setWorkerUrl(new URL(`${import.meta.env.BASE_URL}vendor/maplibre-gl-worker.js?v=${maplibregl.getVersion()}`, location.href).href);
 
-/** OpenStreetMap-based vector basemaps (OpenFreeMap) - see SOURCES.md */
-const BASEMAP = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' };
+/** OpenStreetMap-based vector basemaps (OpenFreeMap) - see SOURCES.md. Liberty has the most detail (land use, POIs, buildings). */
+const BASEMAP = { light: 'https://tiles.openfreemap.org/styles/liberty', dark: 'https://tiles.openfreemap.org/styles/dark' };
+/**
+ * Cloud-free satellite mosaic: EOX Sentinel-2 cloudless 2024, 10 m (see SOURCES.md). Native detail ends
+ * at zoom 14; above that the tiles are stretched and the vector streets and buildings carry the detail.
+ */
+const S2_CLOUDLESS = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
+const S2_ATTRIBUTION =
+  '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2024</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)';
+export type Basemap = 'satellite' | 'map';
+/** Flat fire cells: strong on the globe, faint once a single ~25 km cell fills the screen. */
+const DENSITY_2D: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.25, 12, 0.1, 14, 0.05];
 /** NASA GIBS true-color imagery (VIIRS NOAA-20 corrected reflectance) - see SOURCES.md */
 const gibsTiles = (date: string) =>
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
@@ -98,6 +108,9 @@ export interface MapOptions {
   view: MapView;
   /** fly in from space on first load */
   intro: boolean;
+  base: Basemap;
+  /** map edges covered by the floating panels, so areas are framed in the part of the map you can see */
+  padding: () => maplibregl.PaddingOptions;
   /** text for the hover tip over a density cell */
   cellText: (value: number) => string;
   /** lines for the popup of a live hotspot */
@@ -118,6 +131,7 @@ export class FireMap {
   private dark: boolean;
   private lang: LabelLang;
   private view: MapView;
+  private base: Basemap;
   private hoverTip: maplibregl.Popup;
 
   constructor(el: HTMLElement, bbox: [number, number, number, number], opts: MapOptions) {
@@ -125,11 +139,12 @@ export class FireMap {
     this.dark = opts.dark;
     this.lang = opts.lang;
     this.view = opts.view;
+    this.base = opts.base;
     const intro = opts.intro && this.view === '3d';
     this.map = new maplibregl.Map({
       container: el,
-      style: BASEMAP[this.dark ? 'dark' : 'light'],
-      ...(intro ? { center: [(bbox[0] + bbox[2]) / 2 - 40, 18], zoom: 1.2 } : { bounds: bbox, fitBoundsOptions: { padding: 40 } }),
+      style: this.styleUrl(),
+      ...(intro ? { center: [(bbox[0] + bbox[2]) / 2 - 40, 18], zoom: 1.2 } : { bounds: bbox, fitBoundsOptions: { padding: opts.padding() } }),
       pitch: !intro && this.view === '3d' ? 40 : 0,
       maxPitch: 70,
       attributionControl: { compact: true },
@@ -143,6 +158,8 @@ export class FireMap {
     this.ready = new Promise((resolve) =>
       this.map.once('load', () => {
         this.bindEvents();
+        // the imagery credit is long: start it folded on small screens (the (i) button opens it)
+        el.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
         resolve();
         if (intro) this.flyIn(bbox);
       }),
@@ -168,6 +185,7 @@ export class FireMap {
 
     // fire data sits under the labels, so names stay readable; 3D columns, live points and outlines above
     const firstSymbol = m.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+    if (this.base === 'satellite') this.addSatellite();
     m.addSource('gibs', { type: 'raster', tiles: [gibsTiles(this.gibsDate)], tileSize: 256, maxzoom: 9, attribution: 'Imagery: NASA GIBS / EOSDIS' });
     for (const id of Object.keys(this.data) as DataId[]) m.addSource(id, { type: 'geojson', data: this.data[id] });
     const layers: [LayerSpecification, boolean][] = [
@@ -177,7 +195,7 @@ export class FireMap {
           id: 'density',
           type: 'fill',
           source: 'density',
-          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3] },
+          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': DENSITY_2D },
         },
         true,
       ],
@@ -206,14 +224,15 @@ export class FireMap {
             ],
             'fill-extrusion-base': 0,
             // see-through when zoomed in, so town names under the columns stay readable
-            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.35],
+            // a 0.25 degree column is ~25 km wide: zoomed into a town it fades, so the ground shows through
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.3, 11, 0.1, 13, 0.04],
             'fill-extrusion-vertical-gradient': true,
           },
         },
         false,
       ],
       [{ id: 'aoi-glow', type: 'line', source: 'aoi', paint: { 'line-color': tok('--fl-signal-blue'), 'line-width': 8, 'line-opacity': 0.25, 'line-blur': 4 } }, false],
-      [{ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': tok('--map-aoi'), 'line-width': 2.5 } }, false],
+      [{ id: 'aoi', type: 'line', source: 'aoi', paint: { 'line-color': tok(this.base === 'satellite' ? '--map-aoi-sat' : '--map-aoi'), 'line-width': 2.5 } }, false],
       [{ id: 'wind', type: 'line', source: 'wind', paint: { 'line-color': tok('--map-wind'), 'line-width': 3, 'line-dasharray': [1.5, 1] } }, false],
       [
         {
@@ -246,6 +265,32 @@ export class FireMap {
     this.applyVisibility();
   }
 
+  /**
+   * Cloud-free imagery under the roads, borders and labels of the vector style. Fills (land use,
+   * water, buildings) are hidden; labels turn white with a dark halo so they read on imagery.
+   */
+  private addSatellite(): void {
+    const m = this.map;
+    const layers = m.getStyle().layers;
+    const anchor = layers.find((l) => l.type === 'line' && /road|highway|tunnel|bridge|boundary|admin|rail|transport/.test(l.id))?.id ?? layers.find((l) => l.type === 'symbol')?.id;
+    m.addSource('s2', { type: 'raster', tiles: [S2_CLOUDLESS], tileSize: 256, maxzoom: 14, attribution: S2_ATTRIBUTION });
+    m.addLayer({ id: 's2', type: 'raster', source: 's2', paint: { 'raster-fade-duration': 150 } }, anchor);
+    for (const l of layers) {
+      if (l.type === 'fill' || l.type === 'fill-extrusion' || (l.type === 'raster' && l.id !== 's2') || l.type === 'hillshade') {
+        m.setLayoutProperty(l.id, 'visibility', 'none');
+      } else if (l.type === 'symbol' && m.getLayoutProperty(l.id, 'text-field')) {
+        m.setPaintProperty(l.id, 'text-color', '#ffffff');
+        m.setPaintProperty(l.id, 'text-halo-color', 'rgba(0, 10, 34, 0.85)');
+        m.setPaintProperty(l.id, 'text-halo-width', 1.6);
+      }
+    }
+  }
+
+  private styleUrl(): string {
+    // satellite: the detailed vector style supplies roads, borders and names over the imagery
+    return this.base === 'satellite' ? BASEMAP.light : BASEMAP[this.dark ? 'dark' : 'light'];
+  }
+
   /** Re-label every named symbol layer of the basemap in the current language. */
   private applyLabels(): void {
     const m = this.map;
@@ -269,7 +314,7 @@ export class FireMap {
     set('nrt-halo', this.visible.nrt);
     set('wind', this.visible.wind && this.visible.nrt);
     // flat footprints under the columns, fainter in 3D
-    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12] : ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3]);
+    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12, 11, 0.04] : DENSITY_2D);
   }
 
   private bindEvents(): void {
@@ -324,7 +369,7 @@ export class FireMap {
 
   /** From space to the region: the opening shot of the 3D globe. */
   private flyIn(bbox: [number, number, number, number]): void {
-    const cam = this.map.cameraForBounds(bbox, { padding: 40 });
+    const cam = this.map.cameraForBounds(bbox, { padding: this.opts.padding() });
     if (!cam) return;
     // a short pause on the whole globe, then the flight
     setTimeout(() => this.map.flyTo({ ...cam, pitch: 42, bearing: -8, duration: 3800, curve: 1.6, essential: false }), 500);
@@ -410,7 +455,19 @@ export class FireMap {
   setTheme(dark: boolean): void {
     if (dark === this.dark) return;
     this.dark = dark;
-    void this.ready.then(() => this.map.setStyle(BASEMAP[dark ? 'dark' : 'light'], { diff: false }));
+    // the satellite view looks the same in both themes
+    if (this.base === 'map') void this.ready.then(() => this.map.setStyle(this.styleUrl(), { diff: false }));
+  }
+
+  getBase(): Basemap {
+    return this.base;
+  }
+
+  /** Cloud-free satellite imagery or the vector map; overlays are rebuilt by decorate(). */
+  setBase(base: Basemap): void {
+    if (base === this.base) return;
+    this.base = base;
+    void this.ready.then(() => this.map.setStyle(this.styleUrl(), { diff: false }));
   }
 
   /**
@@ -440,7 +497,7 @@ export class FireMap {
   }
 
   fit(bbox: [number, number, number, number]): void {
-    this.map.fitBounds(bbox, { padding: 40, maxZoom: 11, duration: 700, pitch: this.view === '3d' ? 42 : 0 });
+    this.map.fitBounds(bbox, { padding: this.opts.padding(), maxZoom: 12, duration: 700, pitch: this.view === '3d' ? 42 : 0 });
   }
 
   snapshot(): string {

@@ -293,6 +293,8 @@ const en: Record<string, string> = {
   'map.view': 'Map view',
   'map.view3d': '3D globe',
   'map.view2d': '2D map',
+  'map.baseSat': 'Satellite',
+  'map.baseMap': 'Map',
   'kpi.label': 'Key figures',
   'kpi.total': 'Fire-cell-days in range',
   'kpi.peak': 'Peak burning month',

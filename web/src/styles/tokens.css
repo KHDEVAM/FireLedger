@@ -74,6 +74,7 @@
   --map-sky: #3586c7;
   --map-horizon: #bbd5ec;
   --map-aoi: var(--fl-satellite-blue);
+  --map-aoi-sat: var(--fl-paper);
   --map-wind: var(--fl-ledger-navy);
   --shadow-lift: 0 4px 10px rgba(0, 17, 44, 0.08), 0 18px 40px rgba(0, 17, 44, 0.12);
   --chip-on: #fff3dc;

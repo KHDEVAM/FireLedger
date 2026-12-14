@@ -293,6 +293,8 @@ const ar: Record<string, string> = {
   'map.view': 'عرض الخريطة',
   'map.view3d': 'كرة ثلاثية الأبعاد',
   'map.view2d': 'خريطة مسطّحة',
+  'map.baseSat': 'قمر صناعي',
+  'map.baseMap': 'خريطة',
   'kpi.label': 'أرقام رئيسية',
   'kpi.total': 'أيام-خلايا الحريق في الفترة',
   'kpi.peak': 'شهر ذروة الحرائق',

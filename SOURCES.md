@@ -61,12 +61,22 @@ Suomi NPP end of data (explains the 2 Nov 2026 change of sensors; `VIIRS_SNPP_NR
 
 ### OpenFreeMap basemap (OpenStreetMap data)
 - Provider: OpenFreeMap; data © OpenStreetMap contributors (Official NASA: no)
-- URL: https://openfreemap.org/ — styles `https://tiles.openfreemap.org/styles/positron` (light theme) and `https://tiles.openfreemap.org/styles/dark` (dark theme)
-- Product / version: OpenMapTiles-schema vector tiles, Positron and Dark styles. Place labels use the OSM `name:ar`, `name:fr` and `name:en` tags for the page language (Arabic shown under the Latin name in English and French).
+- URL: https://openfreemap.org/ — styles `https://tiles.openfreemap.org/styles/liberty` (light theme, and roads/borders/names over the satellite view) and `https://tiles.openfreemap.org/styles/dark` (dark theme)
+- Product / version: OpenMapTiles-schema vector tiles, Liberty and Dark styles (Liberty includes Natural Earth shaded relief at low zoom). Place labels use the OSM `name:ar`, `name:fr` and `name:en` tags for the page language (Arabic shown under the Latin name in English and French).
 - Used for: map basemap and 3D globe (`web/src/map/map.ts`).
 - License / terms: OpenStreetMap data under ODbL 1.0; OpenFreeMap is free to use without a key.
 - Required attribution text: "© OpenStreetMap contributors" and "OpenFreeMap" (shown by the map attribution control and in the footer).
 - Why needed: FIRMS provides hotspots, not a street/place basemap.
+
+### Sentinel-2 cloudless 2024 (EOX) — cloud-free satellite basemap
+- Provider: EOX IT Services GmbH, from Copernicus Sentinel-2 data (ESA / European Commission) (Official NASA: no)
+- URL: https://s2maps.eu/ — WMTS tiles `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg`
+- Product / version: Sentinel-2 cloudless 2024, 10 m global cloud-free mosaic (native detail to zoom 14)
+- Used for: the default "Satellite" basemap of the globe and map (`web/src/map/map.ts`), under OpenFreeMap roads, borders and names.
+- Access date: 2026-12-14
+- License / terms: Sentinel-2 cloudless 2018 and later: Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0). FireLedger is a non-commercial NASA Space Apps project and shows the tiles unmodified. A commercial use would need a licence from EOX (or the 2016 CC BY 4.0 edition).
+- Required attribution text: "Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)" (shown by the map attribution control).
+- Why needed (if non-NASA): NASA GIBS daily imagery shows that day's clouds and its sharpest global layers are 250 m; Blue Marble is cloud-free but 500 m. No NASA layer gives a cloud-free, 10 m global picture for zooming in on an area. The NASA GIBS daily image stays available as a layer (it shows smoke and burn scars of a given day).
 
 ### geoBoundaries — admin-1 regions
 - Provider: geoBoundaries (William & Mary geoLab) (Official NASA: no)

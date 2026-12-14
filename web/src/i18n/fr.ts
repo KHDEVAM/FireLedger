@@ -293,6 +293,8 @@ const fr: Record<string, string> = {
   'map.view': 'Vue de la carte',
   'map.view3d': 'Globe 3D',
   'map.view2d': 'Carte 2D',
+  'map.baseSat': 'Satellite',
+  'map.baseMap': 'Carte',
   'kpi.label': 'Chiffres clés',
   'kpi.total': 'Jours-mailles de feu sur la période',
   'kpi.peak': 'Mois le plus actif',
