@@ -19,6 +19,8 @@ import json
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from lib import (INTERIM, PROCESSED, coarsen, fit_models, load_config, predict, predict_parts, regression_metrics,
                  spearman)
@@ -235,23 +237,34 @@ def main() -> None:
         return rows.rename(columns={"modis_raw": "modis"})
 
     cols = ["dcell", "year", "month", "variant", "h", "lo", "hi", "src", "modis", "viirs_ref", "viirs_union", "unit"]
-    obs = m[m["ym"] >= obs_from].assign(h=lambda d: d["ref"], lo=lambda d: d["ref"], hi=lambda d: d["ref"],
-                                        src="viirs_obs")
-    obs = obs.rename(columns={"modis_raw": "modis", "ref": "viirs_ref", "VIIRS": "viirs_union"})
-    step("before backcast")
-    parts = [backcast("veg")[cols]]
-    step("backcast veg")
-    parts.append(backcast("all")[cols])
-    step("backcast all")
-    parts.append(obs[cols])
-    del obs
-    out = pd.concat(parts, ignore_index=True)
-    del parts
-    step("concat")
-    out = out[(out["h"] > 0) | (out["modis"] > 0) | (out["viirs_union"] > 0)]
-    out = out.sort_values(["variant", "year", "month", "dcell"]).reset_index(drop=True)
+    types = {"dcell": "int64", "year": "int64", "month": "int64", "variant": "str", "h": "float64", "lo": "float64",
+             "hi": "float64", "src": "str", "modis": "float64", "viirs_ref": "float64", "viirs_union": "float64",
+             "unit": "str"}
+
+    def observed() -> pd.DataFrame:
+        obs = m[m["ym"] >= obs_from].assign(h=lambda d: d["ref"], lo=lambda d: d["ref"], hi=lambda d: d["ref"],
+                                            src="viirs_obs")
+        return obs.rename(columns={"modis_raw": "modis", "ref": "viirs_ref", "VIIRS": "viirs_union"})
+
+    # each part is written as soon as it exists, so the worldwide run never holds all three at once
     PROCESSED.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(PROCESSED / "monthly_grid.parquet", index=False)
+    tmp = PROCESSED / "monthly_grid.parquet.part"
+    writer, ann = None, []
+    for name, make in [("backcast veg", lambda: backcast("veg")), ("backcast all", lambda: backcast("all")),
+                       ("observed", observed)]:
+        part = make()[cols]
+        part = part[(part["h"] > 0) | (part["modis"] > 0) | (part["viirs_union"] > 0)].astype(types)
+        part = part.sort_values(["variant", "year", "month", "dcell"])
+        ann.append(part[part["variant"] == "veg"].groupby("year")[["h", "lo", "hi", "modis"]].sum())
+        table = pa.Table.from_pandas(part, preserve_index=False)
+        del part
+        if writer is None:
+            writer = pq.ParquetWriter(tmp, table.schema, compression="zstd")
+        writer.write_table(table.cast(writer.schema))
+        del table
+        step(name)
+    writer.close()
+    tmp.replace(PROCESSED / "monthly_grid.parquet")
 
     # ---- daily table
     # (the worldwide run has no daily table: nothing in the app reads it)
@@ -287,7 +300,7 @@ def main() -> None:
     print(f"  raw MODIS               | domain-month R2 {r['r2']:.2f} MAE {r['mae']:.1f} bias {r['bias_pct']:+.1f}% "
           f"spearman {r['spearman']:.2f}")
     print("selected model:", best)
-    ann = out[out["variant"] == "veg"].groupby("year")[["h", "lo", "hi", "modis"]].sum().round(0)
+    ann = pd.concat(ann).groupby(level=0).sum().round(0)
     print(ann.to_string())
 
 
