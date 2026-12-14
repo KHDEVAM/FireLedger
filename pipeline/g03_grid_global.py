@@ -91,7 +91,7 @@ def main() -> None:
                 SELECT dcell, year(date) AS year, month(date) AS month, variant, series, count(*) AS n
                 FROM cd GROUP BY ALL
               )
-              SELECT dcell::INTEGER AS dcell, year::SMALLINT AS year, month::TINYINT AS month, variant, {pivot}
+              SELECT dcell::INTEGER AS dcell, year::INTEGER AS year, month::INTEGER AS month, variant, {pivot}
               FROM n GROUP BY dcell, year, month, variant
             ) TO '{out}' (FORMAT parquet, COMPRESSION zstd)""")
         con.execute(f"""COPY (SELECT DISTINCT (r // {factor}) * {ncol // factor} + (c // {factor}) AS dcell, country
