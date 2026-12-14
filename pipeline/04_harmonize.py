@@ -19,6 +19,8 @@ import json
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from lib import (INTERIM, PROCESSED, coarsen, fit_models, load_config, predict, predict_parts, regression_metrics,
                  spearman)
@@ -93,10 +95,35 @@ def predict_table(table: pd.DataFrame, models: dict, kind: str) -> np.ndarray:
     return np.nan_to_num(out)
 
 
+def write_daily(d: pd.DataFrame, factors: pd.DataFrame, unit_of: pd.Series, ref_info: dict, aqua_from: int,
+                k_terra: float, obs_from: int, cfg: dict) -> None:
+    """Daily table. Only the MODIS-proportional part can be dated before the VIIRS era;
+    the seasonal background has no day, so daily sums are below the monthly table there."""
+    d["ym"] = d["date"].dt.year * 100 + d["date"].dt.month
+    d["unit"] = d["dcell"].map(unit_of)
+    d = d.merge(factors[["unit", "ym", "slope"]], on=["unit", "ym"], how="left")
+    switch, k = ref_info["switch_year"], ref_info["k_n20_to_snpp"]
+    ref_d = np.where(d["date"].dt.year >= (switch or 9999), d["N20"] * (k or 1.0), d["SNPP"])
+    modis_d = np.where(d["ym"] < aqua_from, d["MODIS"] * k_terra, d["MODIS"])
+    d["h"] = np.where(d["ym"] >= obs_from, ref_d, modis_d * d["slope"].fillna(0.0))
+    d["src"] = np.where(d["ym"] >= obs_from, "viirs_obs", "modis_est")
+    d = d[(d["h"] > 0) & (d["date"].dt.year >= cfg["years"]["start"])]
+    d[["dcell", "date", "variant", "h", "src"]].to_parquet(PROCESSED / "daily_grid.parquet", index=False)
+
+
+def step(name: str) -> None:
+    """Progress and peak memory (the worldwide run is large)."""
+    import resource
+    print(f"  [{name}] peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB", flush=True)
+
+
 def main() -> None:
     cfg = load_config()
     g, h = cfg["grid"], cfg["harmonize"]
     m = pd.read_parquet(INTERIM / "monthly_series.parquet")
+    # compact types: the worldwide table has ~25 million rows
+    m["variant"] = m["variant"].astype("category")
+    step("read monthly series")
     m, ref_info = build_reference(m)
     m["ym"] = m["year"] * 100 + m["month"]
 
@@ -123,8 +150,10 @@ def main() -> None:
     cells = assign_units(m[["dcell", "r1", "r5"]].drop_duplicates(), overlap, cfg)
     unit_of = cells.set_index("dcell")["unit"]
     units = sorted(cells["unit"].unique())
-    m["unit"] = m["dcell"].map(unit_of)
-    overlap = overlap.assign(unit=overlap["dcell"].map(unit_of))
+    unit_of = unit_of.astype("category")
+    m["unit"] = m["dcell"].map(unit_of).astype(unit_of.dtype)
+    overlap = overlap.assign(unit=overlap["dcell"].map(unit_of).astype(unit_of.dtype))
+    step("calibration units")
     yms = sorted({y * 100 + mo for y in overlap_years for mo in range(1, 13) if y * 100 + mo >= obs_from})
     ut = unit_table(overlap, units, yms)
 
@@ -137,6 +166,7 @@ def main() -> None:
             test[kind] = predict_table(test, models, kind)
         cv.append(test)
     cv = pd.concat(cv, ignore_index=True)
+    step("cross-validation")
     dom = cv.groupby("ym")[["MODIS", "ref"] + KINDS].sum().reset_index()
     dom["year"] = dom["ym"] // 100
 
@@ -207,28 +237,43 @@ def main() -> None:
         return rows.rename(columns={"modis_raw": "modis"})
 
     cols = ["dcell", "year", "month", "variant", "h", "lo", "hi", "src", "modis", "viirs_ref", "viirs_union", "unit"]
-    obs = m[m["ym"] >= obs_from].assign(h=lambda d: d["ref"], lo=lambda d: d["ref"], hi=lambda d: d["ref"],
-                                        src="viirs_obs")
-    obs = obs.rename(columns={"modis_raw": "modis", "ref": "viirs_ref", "VIIRS": "viirs_union"})
-    out = pd.concat([backcast("veg")[cols], backcast("all")[cols], obs[cols]], ignore_index=True)
-    out = out[(out["h"] > 0) | (out["modis"] > 0) | (out["viirs_union"] > 0)]
-    out = out.sort_values(["variant", "year", "month", "dcell"]).reset_index(drop=True)
-    PROCESSED.mkdir(parents=True, exist_ok=True)
-    out.to_parquet(PROCESSED / "monthly_grid.parquet", index=False)
+    types = {"dcell": "int64", "year": "int64", "month": "int64", "variant": "str", "h": "float64", "lo": "float64",
+             "hi": "float64", "src": "str", "modis": "float64", "viirs_ref": "float64", "viirs_union": "float64",
+             "unit": "str"}
 
-    # ---- daily table. Only the MODIS-proportional part can be dated before the VIIRS era;
-    #      the seasonal background has no day, so daily sums are below the monthly table there.
-    d = pd.read_parquet(INTERIM / "daily_series.parquet")
-    d["ym"] = d["date"].dt.year * 100 + d["date"].dt.month
-    d["unit"] = d["dcell"].map(unit_of)
-    d = d.merge(factors[["unit", "ym", "slope"]], on=["unit", "ym"], how="left")
-    switch, k = ref_info["switch_year"], ref_info["k_n20_to_snpp"]
-    ref_d = np.where(d["date"].dt.year >= (switch or 9999), d["N20"] * (k or 1.0), d["SNPP"])
-    modis_d = np.where(d["ym"] < aqua_from, d["MODIS"] * k_terra, d["MODIS"])
-    d["h"] = np.where(d["ym"] >= obs_from, ref_d, modis_d * d["slope"].fillna(0.0))
-    d["src"] = np.where(d["ym"] >= obs_from, "viirs_obs", "modis_est")
-    d = d[(d["h"] > 0) & (d["date"].dt.year >= cfg["years"]["start"])]
-    d[["dcell", "date", "variant", "h", "src"]].to_parquet(PROCESSED / "daily_grid.parquet", index=False)
+    def observed() -> pd.DataFrame:
+        obs = m[m["ym"] >= obs_from].assign(h=lambda d: d["ref"], lo=lambda d: d["ref"], hi=lambda d: d["ref"],
+                                            src="viirs_obs")
+        return obs.rename(columns={"modis_raw": "modis", "ref": "viirs_ref", "VIIRS": "viirs_union"})
+
+    # each part is written as soon as it exists, so the worldwide run never holds all three at once
+    PROCESSED.mkdir(parents=True, exist_ok=True)
+    tmp = PROCESSED / "monthly_grid.parquet.part"
+    writer, ann = None, []
+    for name, make in [("backcast veg", lambda: backcast("veg")), ("backcast all", lambda: backcast("all")),
+                       ("observed", observed)]:
+        part = make()[cols]
+        part = part[(part["h"] > 0) | (part["modis"] > 0) | (part["viirs_union"] > 0)].astype(types)
+        part = part.sort_values(["variant", "year", "month", "dcell"])
+        ann.append(part[part["variant"] == "veg"].groupby("year")[["h", "lo", "hi", "modis"]].sum())
+        table = pa.Table.from_pandas(part, preserve_index=False)
+        del part
+        if writer is None:
+            writer = pq.ParquetWriter(tmp, table.schema, compression="zstd")
+        writer.write_table(table.cast(writer.schema))
+        del table
+        step(name)
+    writer.close()
+    tmp.replace(PROCESSED / "monthly_grid.parquet")
+
+    # ---- daily table
+    # (the worldwide run has no daily table: nothing in the app reads it)
+    daily_path = INTERIM / "daily_series.parquet"
+    d = pd.read_parquet(daily_path) if daily_path.exists() else None
+    if d is not None:
+        write_daily(d, factors, unit_of, ref_info, aqua_from, k_terra, obs_from, cfg)
+    else:
+        print("no daily_series.parquet: daily table skipped")
 
     info = {
         "target_unit": "VIIRS-equivalent fire-cell-days (0.01 degree cells, single-satellite reference)",
@@ -255,7 +300,7 @@ def main() -> None:
     print(f"  raw MODIS               | domain-month R2 {r['r2']:.2f} MAE {r['mae']:.1f} bias {r['bias_pct']:+.1f}% "
           f"spearman {r['spearman']:.2f}")
     print("selected model:", best)
-    ann = out[out["variant"] == "veg"].groupby("year")[["h", "lo", "hi", "modis"]].sum().round(0)
+    ann = pd.concat(ann).groupby(level=0).sum().round(0)
     print(ann.to_string())
 
 

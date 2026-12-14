@@ -91,7 +91,9 @@ const at = (fx, fy) => [box[0] + box[2] * fx, box[1] + box[3] * fy];
 check('draw hint shown', (await ev("document.querySelector('#draw-hint').textContent")).length > 10, await ev("document.querySelector('#draw-hint').textContent"));
 await click(...at(0.55, 0.12));
 await click(...at(0.80, 0.32));
-await sleep(2500);
+// the area may need neighbouring countries' data: wait for it rather than a fixed time
+for (let i = 0; i < 40 && !/^Rectangle/.test(await summary()); i++) await sleep(250);
+await sleep(500);
 text = await summary();
 check('rectangle drawn with the mouse', /^Rectangle/.test(text), text);
 check('rectangle is in the URL', (await ev('location.search')).includes('aoi=bbox'), await ev('location.search'));

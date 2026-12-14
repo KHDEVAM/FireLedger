@@ -29,7 +29,9 @@ const S2_ATTRIBUTION =
   '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2024</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)';
 export type Basemap = 'satellite' | 'map';
 /** Flat fire cells: strong on the globe, faint once a single ~25 km cell fills the screen. */
-const DENSITY_2D: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.25, 12, 0.1, 14, 0.05];
+const DENSITY_2D: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 2.5, 0, 3.5, 0.8, 8, 0.45, 10, 0.25, 12, 0.1, 14, 0.05];
+/** The 1 degree world overview shows from space and hands over to the 0.25 degree cells of the area. */
+const WORLD_OPACITY: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 2.5, 0.85, 3.5, 0];
 /** NASA GIBS true-color imagery (VIIRS NOAA-20 corrected reflectance) - see SOURCES.md */
 const gibsTiles = (date: string) =>
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
@@ -76,7 +78,7 @@ type DrawMode = 'rect' | 'poly';
 export type MapView = '3d' | '2d';
 export type LabelLang = 'en' | 'fr' | 'ar';
 type Layer = 'density' | 'nrt' | 'gibs' | 'wind';
-type DataId = 'density' | 'aoi' | 'wind' | 'nrt' | 'sketch';
+type DataId = 'world' | 'density' | 'aoi' | 'wind' | 'nrt' | 'sketch';
 
 const empty = (): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features: [] });
 
@@ -124,7 +126,7 @@ export class FireMap {
   /** date of the GIBS mosaic in use, and the view it was chosen for */
   private imagery: { date: string; key: string } | null = null;
   /** everything the overlays show, so a basemap change (theme) can rebuild them */
-  private data: Record<DataId, GeoJSON.GeoJSON> = { density: empty(), aoi: empty(), wind: empty(), nrt: empty(), sketch: empty() };
+  private data: Record<DataId, GeoJSON.GeoJSON> = { world: empty(), density: empty(), aoi: empty(), wind: empty(), nrt: empty(), sketch: empty() };
   private visible: Record<Layer, boolean> = { density: true, nrt: true, gibs: false, wind: true };
   private gibsDate = dayIso(2);
   private opts: MapOptions;
@@ -190,6 +192,17 @@ export class FireMap {
     for (const id of Object.keys(this.data) as DataId[]) m.addSource(id, { type: 'geojson', data: this.data[id] });
     const layers: [LayerSpecification, boolean][] = [
       [{ id: 'gibs', type: 'raster', source: 'gibs' }, true],
+      [{ id: 'world', type: 'fill', source: 'world', maxzoom: 4, paint: { 'fill-color': ['get', 'color'], 'fill-opacity': WORLD_OPACITY } }, true],
+      [
+        {
+          id: 'world-3d',
+          type: 'fill-extrusion',
+          source: 'world',
+          maxzoom: 4,
+          paint: { 'fill-extrusion-color': ['get', 'color'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': WORLD_OPACITY, 'fill-extrusion-vertical-gradient': true },
+        },
+        false,
+      ],
       [
         {
           id: 'density',
@@ -225,7 +238,7 @@ export class FireMap {
             'fill-extrusion-base': 0,
             // see-through when zoomed in, so town names under the columns stay readable
             // a 0.25 degree column is ~25 km wide: zoomed into a town it fades, so the ground shows through
-            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.3, 11, 0.1, 13, 0.04],
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 2.5, 0, 3.5, 0.9, 5, 0.9, 7, 0.6, 9, 0.3, 11, 0.1, 13, 0.04],
             'fill-extrusion-vertical-gradient': true,
           },
         },
@@ -309,12 +322,14 @@ export class FireMap {
     const is3d = this.view === '3d';
     set('gibs', this.visible.gibs);
     set('density', this.visible.density);
+    set('world', this.visible.density && !is3d);
+    set('world-3d', this.visible.density && is3d);
     set('density-3d', this.visible.density && is3d);
     set('nrt', this.visible.nrt);
     set('nrt-halo', this.visible.nrt);
     set('wind', this.visible.wind && this.visible.nrt);
     // flat footprints under the columns, fainter in 3D
-    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12, 11, 0.04] : DENSITY_2D);
+    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 2.5, 0, 3.5, 0.35, 5, 0.35, 8, 0.12, 11, 0.04] : DENSITY_2D);
   }
 
   private bindEvents(): void {
@@ -345,7 +360,7 @@ export class FireMap {
       if (!this.draw) m.getCanvas().style.cursor = '';
       this.hoverTip.remove();
     };
-    for (const id of ['density', 'density-3d']) {
+    for (const id of ['density', 'density-3d', 'world', 'world-3d']) {
       m.on('mousemove', id, onCell);
       m.on('mouseleave', id, offCell);
     }
@@ -400,6 +415,22 @@ export class FireMap {
       });
     });
     this.setData('density', { type: 'FeatureCollection', features });
+  }
+
+  /** World overview: 1 degree cells, tall columns so they read from space. */
+  setWorld(cells: [number, number][], size: number, totals: ArrayLike<number>, color: (v: number) => string, scaleMax: number): void {
+    const top = Math.max(scaleMax, 1);
+    const features: GeoJSON.Feature[] = [];
+    cells.forEach(([lon, lat], i) => {
+      const v = totals[i];
+      if (!(v > 0)) return;
+      features.push({
+        type: 'Feature',
+        properties: { v, color: color(v), h: Math.round(20000 + 700000 * Math.sqrt(Math.min(v / top, 1))) },
+        geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]] },
+      });
+    });
+    this.setData('world', { type: 'FeatureCollection', features });
   }
 
   setAoi(ring: Ring | null): void {

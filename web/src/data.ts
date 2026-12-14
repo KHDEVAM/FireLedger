@@ -7,12 +7,178 @@ export interface Region {
 
 const base = `${import.meta.env.BASE_URL}data`;
 
-export async function loadRegion(code: string): Promise<Region> {
-  const [meta, monthly] = await Promise.all([
-    fetch(`${base}/${code}/meta.json`).then((r) => r.json()),
-    fetch(`${base}/${code}/monthly.json`).then((r) => r.json()),
-  ]);
-  return { meta, monthly };
+/** One country of the worldwide record (data/index.json). */
+export interface CountryInfo {
+  code: string;
+  /** ISO 3166-1 alpha-2, for names translated by the browser (Intl.DisplayNames) */
+  iso2?: string;
+  name: string;
+  bbox: [number, number, number, number];
+  cells?: number;
+  /** 1 degree cells holding the country's fire records: id = (lat + 90) * 360 + (lon + 180), south-west corner */
+  r1?: number[];
+}
+
+export interface WorldIndex {
+  default: string;
+  regions: CountryInfo[];
+}
+
+/** Harmonized 1 degree x year totals of the whole world, for the globe. */
+export interface World {
+  cell_size_deg: number;
+  cells: [number, number][];
+  c: number[];
+  y: number[];
+  h: number[];
+}
+
+const json = async <T>(url: string): Promise<T> => {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
+  return (await r.json()) as T;
+};
+
+export async function loadIndex(): Promise<WorldIndex> {
+  const idx = await json<Partial<WorldIndex>>(`${base}/index.json`);
+  const regions = idx.regions ?? [];
+  return { default: idx.default ?? regions[0]?.code ?? 'MAR', regions };
+}
+
+export const loadWorld = (): Promise<World | null> => json<World>(`${base}/world.json`).catch(() => null);
+
+/** monthly.json format 2 (pipeline/g06_export_global.py): run-length months, cell steps, sparse bands. */
+interface MonthlyV2 {
+  v: 2;
+  cell_size_deg: number;
+  cells: [number, number][];
+  runs: [number, number][];
+  c: number[];
+  h: number[];
+  m: number[];
+  nb: number;
+  lo: number[];
+  hi: number[];
+  ai: number[];
+  av: number[];
+}
+
+/** Both file formats as the flat row table the analytics use. */
+export function expandMonthly(raw: Monthly | MonthlyV2): Monthly {
+  if (!('v' in raw) || raw.v !== 2) return raw as Monthly;
+  const n = raw.h.length;
+  const out: Monthly = { cell_size_deg: raw.cell_size_deg, cells: raw.cells, c: new Array(n), ym: new Array(n), h: raw.h, lo: new Array(n), hi: new Array(n), a: raw.h.slice(), m: raw.m };
+  let row = 0;
+  for (const [ym, count] of raw.runs) {
+    let cell = 0;
+    for (let k = 0; k < count; k++, row++) {
+      cell = k === 0 ? raw.c[row] : cell + raw.c[row];
+      out.c[row] = cell;
+      out.ym[row] = ym;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    out.lo[i] = i < raw.nb ? raw.lo[i] : raw.h[i];
+    out.hi[i] = i < raw.nb ? raw.hi[i] : raw.h[i];
+  }
+  let at = 0;
+  raw.ai.forEach((d, k) => {
+    at += d;
+    out.a[at] = raw.av[k];
+  });
+  return out;
+}
+
+const regionCache = new Map<string, Promise<Region>>();
+
+export function loadRegion(code: string): Promise<Region> {
+  let p = regionCache.get(code);
+  if (!p) {
+    p = Promise.all([json<Meta>(`${base}/${code}/meta.json`), json<Monthly | MonthlyV2>(`${base}/${code}/monthly.json`)]).then(([meta, monthly]) => ({ meta, monthly: expandMonthly(monthly) }));
+    // a failed request may be retried later
+    p.catch(() => regionCache.delete(code));
+    regionCache.set(code, p);
+  }
+  return p;
+}
+
+export const loadAdmin = (code: string): Promise<{ name: string; ring: [number, number][] }[]> =>
+  json<{ name: string; ring: [number, number][] }[]>(`${base}/${code}/adm1.json`).catch(() => []);
+
+/** Do two boxes overlap? East edges past 180 (countries across the antimeridian) are compared shifted too. */
+export function bboxOverlap(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  if (a[1] > b[3] || a[3] < b[1]) return false;
+  return [-360, 0, 360].some((k) => a[0] + k <= b[2] && a[2] + k >= b[0]);
+}
+
+/**
+ * Countries whose box overlaps an area, the one holding the area's centre (smallest box first) at the top.
+ */
+export function countriesFor(index: CountryInfo[], bbox: [number, number, number, number]): CountryInfo[] {
+  const cx = (bbox[0] + bbox[2]) / 2;
+  const cy = (bbox[1] + bbox[3]) / 2;
+  const size = (c: CountryInfo) => (c.bbox[2] - c.bbox[0]) * (c.bbox[3] - c.bbox[1]);
+  const holds = (c: CountryInfo) => bboxOverlap(c.bbox, [cx, cy, cx, cy]);
+  // a country counts only if one of its 1 degree fire cells overlaps the area (its box can be far larger:
+  // islands, overseas territories)
+  const touches = (c: CountryInfo) =>
+    !c.r1 ||
+    c.r1.some((id) => {
+      const lat = Math.floor(id / 360) - 90;
+      const lon = (id % 360) - 180;
+      return bboxOverlap([lon, lat, lon + 1, lat + 1], bbox);
+    });
+  const near = (c: CountryInfo) =>
+    !c.r1 ||
+    c.r1.some((id) => {
+      const lat = Math.floor(id / 360) - 90;
+      const lon = (id % 360) - 180;
+      return cx >= lon && cx <= lon + 1 && cy >= lat && cy <= lat + 1;
+    });
+  return index
+    .filter((c) => bboxOverlap(c.bbox, bbox) && touches(c))
+    .sort((a, b) => Number(near(b)) - Number(near(a)) || Number(holds(b)) - Number(holds(a)) || size(a) - size(b));
+}
+
+/**
+ * Several countries as one region: cells are merged by position (a border cell is in both
+ * countries' files with the same values, so it is kept once). The first region gives the metadata.
+ */
+export function mergeRegions(parts: Region[]): Region {
+  if (parts.length === 1) return parts[0];
+  const first = parts[0];
+  const cells: [number, number][] = [];
+  const pos = new Map<string, number>();
+  const out: Monthly = { cell_size_deg: first.monthly.cell_size_deg, primary: first.monthly.cells.length, cells, c: [], ym: [], h: [], lo: [], hi: [], a: [], m: [] };
+  for (const { monthly } of parts) {
+    const local: number[] = [];
+    const fresh: boolean[] = [];
+    monthly.cells.forEach(([lon, lat]) => {
+      const key = `${lon},${lat}`;
+      let i = pos.get(key);
+      fresh.push(i === undefined);
+      if (i === undefined) {
+        i = cells.length;
+        pos.set(key, i);
+        cells.push([lon, lat]);
+      }
+      local.push(i);
+    });
+    for (let k = 0; k < monthly.c.length; k++) {
+      if (!fresh[monthly.c[k]]) continue;
+      out.c.push(local[monthly.c[k]]);
+      out.ym.push(monthly.ym[k]);
+      out.h.push(monthly.h[k]);
+      out.lo.push(monthly.lo[k]);
+      out.hi.push(monthly.hi[k]);
+      out.a.push(monthly.a[k]);
+      out.m.push(monthly.m[k]);
+    }
+  }
+  // aggregate() and cellTotals() do not need any row order
+  const all = parts.map((p) => p.meta.bbox);
+  const bbox: [number, number, number, number] = [Math.min(...all.map((b) => b[0])), Math.min(...all.map((b) => b[1])), Math.max(...all.map((b) => b[2])), Math.max(...all.map((b) => b[3]))];
+  return { meta: { ...first.meta, bbox }, monthly: out };
 }
 
 const KM_PER_DEG = 111.32;
@@ -95,7 +261,7 @@ export function aoiRing(aoi: Aoi, regionBbox: [number, number, number, number]):
  */
 export function selectCells(monthly: Monthly, aoi: Aoi): number[] {
   const size = monthly.cell_size_deg;
-  if (aoi.kind === 'region') return monthly.cells.map((_, i) => i);
+  if (aoi.kind === 'region') return Array.from({ length: monthly.primary ?? monthly.cells.length }, (_, i) => i);
   const picked: number[] = [];
   monthly.cells.forEach(([lon, lat], i) => {
     if (pointInAoi(lon + size / 2, lat + size / 2, aoi)) picked.push(i);

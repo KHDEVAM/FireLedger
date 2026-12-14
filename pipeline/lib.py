@@ -5,6 +5,7 @@ The numbered scripts stay thin; everything that needs a unit test lives here.
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -13,10 +14,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
-INTERIM = ROOT / "data" / "interim"
-PROCESSED = ROOT / "data" / "processed"
+# FL_SCOPE=global points the shared steps (04_harmonize.py) at the worldwide tables of the g* scripts
+SCOPE = os.environ.get("FL_SCOPE", "")
+INTERIM = ROOT / "data" / "interim" / SCOPE
+PROCESSED = ROOT / "data" / "processed" / SCOPE
 WEB_DATA = ROOT / "web" / "public" / "data"
-FIGURES = ROOT / "docs" / "figures"
+FIGURES = ROOT / "docs" / "figures" / SCOPE
 
 
 def load_config(path: Path | None = None) -> dict:

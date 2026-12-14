@@ -1,5 +1,7 @@
 export interface Monthly {
   cell_size_deg: number;
+  /** after merging countries: the first `primary` cells are the current country's ("whole country") */
+  primary?: number;
   /** south-west corner [lon, lat] of every display cell */
   cells: [number, number][];
   c: number[];

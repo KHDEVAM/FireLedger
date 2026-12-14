@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assess, clusterHotspots, hullAreaKm2, resourcesFor, type Exposure, type Place, type Weather } from '../src/advisory/engine';
-import { aggregate, decodeAoi, encodeAoi, haversineKm, parseBbox, pointInAoi, selectCells } from '../src/data';
+import { aggregate, bboxOverlap, countriesFor, decodeAoi, encodeAoi, expandMonthly, haversineKm, mergeRegions, parseBbox, pointInAoi, selectCells, type CountryInfo, type Region } from '../src/data';
 import { filterHotspotCsv, MATRIX_HEADER, matrixCsv } from '../src/export/csv';
 import ar from '../src/i18n/ar';
 import en from '../src/i18n/en';
@@ -235,5 +235,57 @@ describe('translations', () => {
       const mismatched = Object.keys(en).filter((k) => vars(en[k]) !== vars(dict[k]));
       expect(mismatched, `${name} placeholders differ`).toEqual([]);
     }
+  });
+});
+
+describe('worldwide data', () => {
+  const countries: CountryInfo[] = [
+    { code: 'MAR', name: 'Morocco', bbox: [-17, 21, -1, 36] },
+    { code: 'DZA', name: 'Algeria', bbox: [-9, 19, 12, 37.5] },
+    { code: 'ESP', name: 'Spain', bbox: [-18.5, 27.5, 4.5, 44] },
+    { code: 'RUS', name: 'Russia', bbox: [19, 41, 191, 82] },
+  ];
+
+  it('finds the countries an area overlaps, the one holding its centre first', () => {
+    // around Oujda: inside all three boxes; the smallest box comes first
+    expect(countriesFor(countries, [-2, 34.5, -1.8, 34.8]).map((c) => c.code)).toEqual(['MAR', 'ESP', 'DZA']);
+    expect(countriesFor(countries, [100, -10, 110, -5])).toEqual([]);
+  });
+
+  it('ignores a country whose box overlaps but whose fire cells do not', () => {
+    // Spain's box reaches the Canaries; its fire cells are in Iberia (1 degree cell 42N 8W) and the Canaries (28N 16W)
+    const esp: CountryInfo = { code: 'ESP', name: 'Spain', bbox: [-18.5, 27.5, 4.5, 44], r1: [(42 + 90) * 360 + (-8 + 180), (28 + 90) * 360 + (-16 + 180)] };
+    expect(countriesFor([esp], [-6, 34, -5, 35])).toEqual([]);
+    expect(countriesFor([esp], [-7.5, 42.2, -7, 42.6]).map((c) => c.code)).toEqual(['ESP']);
+  });
+
+  it('handles boxes that cross the antimeridian', () => {
+    expect(bboxOverlap([19, 41, 191, 82], [-175, 64, -170, 66])).toBe(true);
+    expect(bboxOverlap([19, 41, 191, 82], [-120, 64, -110, 66])).toBe(false);
+  });
+
+  it('merges countries without counting a shared border cell twice', () => {
+    const meta = { bbox: [0, 0, 1, 1] } as Region['meta'];
+    const a: Region = { meta, monthly: { cell_size_deg: 0.25, cells: [[0, 0], [0.25, 0]], c: [0, 1], ym: [202401, 202401], h: [1, 2], lo: [1, 2], hi: [1, 2], a: [1, 2], m: [0, 0] } };
+    const b: Region = { meta: { ...meta, bbox: [0, 0, 2, 2] }, monthly: { cell_size_deg: 0.25, cells: [[0.25, 0], [0.5, 0]], c: [0, 1], ym: [202401, 202401], h: [2, 5], lo: [2, 5], hi: [2, 5], a: [2, 5], m: [0, 0] } };
+    const m = mergeRegions([a, b]);
+    expect(m.monthly.cells).toEqual([[0, 0], [0.25, 0], [0.5, 0]]);
+    expect(m.monthly.h.reduce((x, y) => x + y, 0)).toBe(8);
+    expect(m.meta.bbox).toEqual([0, 0, 2, 2]);
+    // "whole country" is the first country only
+    expect(selectCells(m.monthly, { kind: 'region' })).toEqual([0, 1]);
+    const all = aggregate(m.monthly, [0, 1, 2], 'h');
+    expect(all.get(202401)?.v).toBe(8);
+  });
+
+  it('expands the compact monthly format', () => {
+    // rows: 200101 cells 0 and 2 (backcast, with bands), 202401 cells 1 and 2; one row with static sources
+    const v2 = { v: 2 as const, cell_size_deg: 0.25, cells: [[0, 0], [0.25, 0], [0.5, 0]] as [number, number][], runs: [[200101, 2], [202401, 2]] as [number, number][], c: [0, 2, 1, 1], h: [1, 2, 3, 4], m: [1, 1, 0, 0], nb: 2, lo: [0.5, 1], hi: [2, 4], ai: [3], av: [9] };
+    const m = expandMonthly(v2);
+    expect(m.c).toEqual([0, 2, 1, 2]);
+    expect(m.ym).toEqual([200101, 200101, 202401, 202401]);
+    expect(m.lo).toEqual([0.5, 1, 3, 4]);
+    expect(m.hi).toEqual([2, 4, 3, 4]);
+    expect(m.a).toEqual([1, 2, 3, 9]);
   });
 });

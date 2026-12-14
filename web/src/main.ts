@@ -12,7 +12,7 @@ import { renderClock } from './calendar/clock';
 import { renderCalendarTable, renderHeatmap, renderLegend, signed, type ColorMode } from './calendar/heatmap';
 import { annualTable, renderAnnual, renderBox, renderCompare, renderSeason, renderTop, seasonTable, topTable } from './charts/charts';
 import { ageColors, countScale, rampColors, zeroColor } from './colors';
-import { aggregate, aoiAreaKm2, aoiBbox, aoiRing, cellTotals, decodeAoi, encodeAoi, loadRegion, parseBbox, selectCells, type Region } from './data';
+import { aggregate, aoiAreaKm2, aoiBbox, aoiRing, cellTotals, countriesFor, type CountryInfo, decodeAoi, encodeAoi, loadAdmin, loadIndex, loadRegion, loadWorld, mergeRegions, parseBbox, type Region, selectCells, type World } from './data';
 import { downloadBlob, hotspotsCsv, matrixCsv } from './export/csv';
 import { downloadPng, downloadSvg, svgToCanvas } from './export/image';
 import { fmt, getLang, isLang, monthName, setLang, t, type Lang } from './i18n';
@@ -23,7 +23,6 @@ import type { Aoi, CalCell, CalendarModel, Series } from './types';
 import { $, escapeHtml, followTooltip, setStatus } from './ui';
 import { checkZone, loadZones, MAX_ZONES, saveZones, ZONE_WINDOW_H, zoneAoi, zonesJson, type Zone, type ZoneStatus } from './zones';
 
-const REGION = 'MAR';
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1';
 
@@ -43,7 +42,14 @@ const state = {
   windowH: 48,
 };
 
+/** the data of the area in view: one country, or the countries a drawn area touches */
 let region: Region;
+let regionKey = '';
+let loadTicket = 0;
+/** every country of the record, and the one the area tools work in */
+let countries: CountryInfo[] = [];
+let country = 'MAR';
+let world: World | null = null;
 let map: FireMap;
 /** The basemap needs the network; analytics must work even if it never loads. */
 let mapReady = false;
@@ -67,6 +73,12 @@ const ymParse = (text: string | null): number | null => {
   const m = /^(\d{4})-(\d{2})$/.exec(text ?? '');
   return m ? +m[1] * 100 + +m[2] : null;
 };
+/** Largest value without spreading the array into arguments (millions of rows overflow the stack). */
+function maxOf(values: ArrayLike<number>): number {
+  let max = -Infinity;
+  for (let i = 0; i < values.length; i++) if (values[i] > max) max = values[i];
+  return max;
+}
 const series = (): Series => (state.modisOnly ? 'm' : state.includeStatic ? 'a' : 'h');
 
 /** Translated name from the dictionary, or the name itself when there is no translation. */
@@ -75,7 +87,20 @@ function placeName(prefix: 'adm' | 'region', name: string): string {
   const text = t(key);
   return text === key ? name : text;
 }
-const regionName = (): string => placeName('region', region.meta.code);
+/** Country name in the page language: dictionary first, then the browser's own translations. */
+function countryName(code = country): string {
+  const key = `region.${code}`;
+  const text = t(key);
+  if (text !== key) return text;
+  const info = countries.find((c) => c.code === code);
+  try {
+    if (info?.iso2) return new Intl.DisplayNames([getLang()], { type: 'region' }).of(info.iso2) ?? info.name;
+  } catch {
+    /* unknown code: fall back to the English name */
+  }
+  return info?.name ?? code;
+}
+const regionName = (): string => countryName();
 
 function aoiName(a: Aoi = state.aoi): string {
   const f = (v: number) => v.toFixed(2);
@@ -209,8 +234,17 @@ function renderMapData(singleYm: number | null = null): void {
   const totals = singleYm ? cellTotals(m, series(), singleYm, singleYm) : cellTotals(m, series(), state.fromYm, state.toYm);
   // the time-lapse keeps one scale for all months so frames are comparable
   const scale = singleYm ? countScale(Array.from(m[series()])) : countScale(Array.from(totals));
-  const scaleMax = singleYm ? Math.max(...Array.from(m[series()])) : Math.max(...Array.from(totals));
+  const scaleMax = singleYm ? maxOf(m[series()]) : maxOf(totals);
   map.setDensity(m.cells, m.cell_size_deg, totals, scale.color, scaleMax);
+  if (world) {
+    // the whole world by year, seen from space; fades out as you zoom in on the area
+    const y0 = Math.floor((singleYm ?? state.fromYm) / 100);
+    const y1 = Math.floor((singleYm ?? state.toYm) / 100);
+    const wt = new Float64Array(world.cells.length);
+    for (let i = 0; i < world.c.length; i++) if (world.y[i] >= y0 && world.y[i] <= y1) wt[world.c[i]] += world.h[i];
+    const wscale = countScale(Array.from(wt));
+    map.setWorld(world.cells, world.cell_size_deg, wt, wscale.color, maxOf(wt));
+  }
   map.setAoi(state.aoi.kind === 'region' ? null : aoiRing(state.aoi, region.meta.bbox));
   const colors = rampColors();
   const sw = (c: string, label: string, dot = false) => `<span><span class="sw${dot ? ' dot' : ''}" style="background:${c}"></span>${label}</span>`;
@@ -238,14 +272,17 @@ function renderMethods(): void {
   const base = import.meta.env.BASE_URL;
   $('methods-body').innerHTML =
     ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((k) => `<p>${escapeHtml(t(`methods.${k}`, vars))}</p>`).join('') +
-    `<figure><img src="${base}data/${meta.code}/validation.png" alt="${escapeHtml(t('methods.fig'))}" loading="lazy" width="1800" height="630" /><figcaption class="hint">${escapeHtml(t('methods.fig'))}</figcaption></figure>` +
-    `<figure><img src="${base}data/${meta.code}/before_after.png" alt="" loading="lazy" width="1800" height="630" /></figure>` +
+    `<figure><img src="${base}data/world/validation.png" alt="${escapeHtml(t('methods.fig'))}" loading="lazy" width="1800" height="630" /><figcaption class="hint">${escapeHtml(t('methods.fig'))}</figcaption></figure>` +
+    `<figure><img src="${base}data/world/before_after.png" alt="" loading="lazy" width="1800" height="630" /></figure>` +
     `<p><a href="${base}SOURCES.md">${escapeHtml(t('methods.sources'))}</a></p>`;
+  // figures exist only for areas the validation script was run on
+  $('methods-body').querySelectorAll('img').forEach((img) => img.addEventListener('error', () => (img.closest('figure')!.hidden = true)));
   $('footer-attrib').textContent = t('footer.attrib');
 }
 
 function syncUrl(): void {
   const q = new URLSearchParams();
+  q.set('country', country);
   q.set('aoi', encodeAoi(state.aoi));
   q.set('from', ymText(state.fromYm));
   q.set('to', ymText(state.toYm));
@@ -453,9 +490,56 @@ async function loadContext(key: string, lat: number, lon: number): Promise<void>
 
 /* ------------------------------------------------------------------ area selection */
 
-function setAoi(aoi: Aoi, fit = true): void {
+/**
+ * Load the countries an area needs. The whole country and its admin regions use the current
+ * country; a drawn or searched area uses every country whose box it overlaps, and the area tools
+ * move to the country that holds its centre.
+ */
+async function prepareRegion(aoi: Aoi): Promise<void> {
+  let codes = [country];
+  if (!(aoi.kind === 'region' || (aoi.kind === 'poly' && aoi.name))) {
+    const hits = countriesFor(countries, aoiBbox(aoi, [0, 0, 0, 0])).map((c) => c.code);
+    if (hits.length) {
+      if (!hits.includes(country)) await switchCountry(hits[0]);
+      codes = [country, ...hits.filter((c) => c !== country)].slice(0, 12);
+    }
+  }
+  // area A of a comparison keeps its data when B is somewhere else
+  if (pinned && pinned.aoi.kind !== 'region')
+    for (const c of countriesFor(countries, aoiBbox(pinned.aoi, [0, 0, 0, 0])).slice(0, 4)) if (!codes.includes(c.code)) codes.push(c.code);
+  const key = codes.join(',');
+  // only the latest request may set the region: an older, slower load must not overwrite it
+  const ticket = ++loadTicket;
+  if (key === regionKey) return;
+  setStatus('loading', t('loading.data'));
+  const parts = await Promise.all(codes.map((c) => loadRegion(c).catch(() => null)));
+  if (ticket !== loadTicket) return;
+  const ok = parts.filter((p): p is Region => p !== null);
+  if (!ok.length || !parts[0]) throw new Error('no data');
+  region = mergeRegions(ok);
+  regionKey = key;
+  setStatus('loading', '');
+}
+
+/** The area tools (region list) follow a new country. */
+async function switchCountry(code: string): Promise<void> {
+  country = code;
+  ($('country') as HTMLSelectElement).value = code;
+  const list = await loadAdmin(code);
+  if (country === code) admin = list;
+  fillAdmin();
+}
+
+async function setAoi(aoi: Aoi, fit = true): Promise<void> {
   state.aoi = aoi;
   stopTimelapse();
+  try {
+    await prepareRegion(aoi);
+  } catch {
+    return setStatus('loading', t('loading.error'), 'danger');
+  }
+  // a newer choice was made while the data loaded
+  if (state.aoi !== aoi) return;
   update();
   if (fit && mapReady) map.fit(aoiBbox(aoi, region.meta.bbox));
   void loadLive();
@@ -487,7 +571,15 @@ function setupArea(): void {
   });
   $('draw-clear').addEventListener('click', () => {
     ($('admin') as HTMLSelectElement).value = '';
-    setAoi({ kind: 'region' });
+    void setAoi({ kind: 'region' });
+  });
+
+  $('country').addEventListener('change', async (ev) => {
+    const code = (ev.target as HTMLSelectElement).value;
+    if (!countries.some((c) => c.code === code)) return;
+    ($('admin') as HTMLSelectElement).value = '';
+    await switchCountry(code);
+    void setAoi({ kind: 'region' });
   });
 
   $('circle-form').addEventListener('submit', (ev) => {
@@ -542,6 +634,16 @@ function setupArea(): void {
       list.innerHTML = `<li class="hint">${escapeHtml(t('place.error'))}</li>`;
     }
   });
+}
+
+/** Countries sorted by their name in the page language. */
+function fillCountries(): void {
+  const select = $('country') as HTMLSelectElement;
+  const collator = new Intl.Collator(getLang());
+  const items = countries.map((c) => ({ code: c.code, name: countryName(c.code) })).sort((a, b) => collator.compare(a.name, b.name));
+  select.innerHTML = '';
+  items.forEach((c) => select.add(new Option(c.name, c.code)));
+  select.value = country;
 }
 
 function fillAdmin(): void {
@@ -780,6 +882,7 @@ function setTheme(dark: boolean): void {
 function refreshTexts(): void {
   setTheme(document.documentElement.dataset.theme === 'dark');
   stopTimelapse();
+  fillCountries();
   fillAdmin();
   renderMethods();
   renderZones();
@@ -798,6 +901,18 @@ function setupDownloads(): void {
   const actions: Record<string, () => Promise<void> | void> = {
     'matrix-csv': () => downloadBlob(new Blob([matrixCsv(model)], { type: 'text/csv' }), `${fileBase()}_calendar.csv`),
     'hotspots-csv': async () => {
+      // raw hotspots are stored for the demo country only; elsewhere NASA FIRMS publishes them per country and year
+      if (!Object.keys(region.meta.hotspot_rows ?? {}).length) {
+        const el = $('dl-status');
+        el.textContent = `${t('dl.firms', { name: countryName() })} `;
+        const a = document.createElement('a');
+        a.href = 'https://firms.modaps.eosdis.nasa.gov/country/';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = 'NASA FIRMS';
+        el.appendChild(a);
+        return;
+      }
       const res = await hotspotsCsv(region.meta.code, region.meta.bbox, state.aoi, state.fromYm, state.toYm, state.includeStatic, region.meta.years, (year) => status(t('dl.preparing', { year })));
       if (!res.rows) return status(t('dl.norows'));
       downloadBlob(new Blob([res.csv], { type: 'text/csv' }), `${fileBase()}_hotspots.csv`);
@@ -897,16 +1012,22 @@ async function start(): Promise<void> {
   setTheme(localStorage.getItem('fl-theme') === 'dark');
   setStatus('loading', t('loading.data'));
 
+  state.aoi = decodeAoi(params.get('aoi')) ?? { kind: 'region' };
   try {
-    region = await loadRegion(REGION);
+    const index = await loadIndex();
+    countries = index.regions;
+    const wanted = (params.get('country') ?? '').toUpperCase();
+    country = countries.some((c) => c.code === wanted) ? wanted : index.default;
+    fillCountries();
+    admin = await loadAdmin(country);
+    await prepareRegion(state.aoi);
   } catch {
     return setStatus('loading', t('loading.error'), 'danger');
   }
-  admin = await fetch(`${import.meta.env.BASE_URL}data/${REGION}/adm1.json`)
-    .then((r) => (r.ok ? r.json() : []))
-    .catch(() => []);
-
-  state.aoi = decodeAoi(params.get('aoi')) ?? { kind: 'region' };
+  void loadWorld().then((w) => {
+    world = w;
+    renderMapData();
+  });
   setupRange();
   const view: MapView = localStorage.getItem('fl-view') === '2d' ? '2d' : '3d';
   const base: Basemap = localStorage.getItem('fl-base') === 'map' ? 'map' : 'satellite';
