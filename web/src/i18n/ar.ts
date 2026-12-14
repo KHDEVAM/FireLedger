@@ -138,6 +138,7 @@ const ar: Record<string, string> = {
   'dl.preparing': 'جارٍ جمع بؤر سنة {year}…',
   'dl.rows': 'تم تنزيل {rows} بؤرة حرارية.',
   'dl.norows': 'لا توجد بؤر حرارية في هذه المنطقة وهذه الفترة.',
+  'dl.firms': 'البؤر الحرارية الخام لـ{name} غير مخزّنة في هذا الموقع: تنشرها NASA FIRMS في ملفات سنوية لكل بلد (MODIS وVIIRS) على',
   'dl.copied': 'تم النسخ إلى الحافظة.',
   'dl.pdf': 'جارٍ إنشاء ملف PDF…',
   'dl.done': 'تم.',

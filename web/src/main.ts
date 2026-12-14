@@ -268,6 +268,8 @@ function renderMethods(): void {
     `<figure><img src="${base}data/${meta.code}/validation.png" alt="${escapeHtml(t('methods.fig'))}" loading="lazy" width="1800" height="630" /><figcaption class="hint">${escapeHtml(t('methods.fig'))}</figcaption></figure>` +
     `<figure><img src="${base}data/${meta.code}/before_after.png" alt="" loading="lazy" width="1800" height="630" /></figure>` +
     `<p><a href="${base}SOURCES.md">${escapeHtml(t('methods.sources'))}</a></p>`;
+  // figures exist only for areas the validation script was run on
+  $('methods-body').querySelectorAll('img').forEach((img) => img.addEventListener('error', () => (img.closest('figure')!.hidden = true)));
   $('footer-attrib').textContent = t('footer.attrib');
 }
 
@@ -889,6 +891,18 @@ function setupDownloads(): void {
   const actions: Record<string, () => Promise<void> | void> = {
     'matrix-csv': () => downloadBlob(new Blob([matrixCsv(model)], { type: 'text/csv' }), `${fileBase()}_calendar.csv`),
     'hotspots-csv': async () => {
+      // raw hotspots are stored for the demo country only; elsewhere NASA FIRMS publishes them per country and year
+      if (!Object.keys(region.meta.hotspot_rows ?? {}).length) {
+        const el = $('dl-status');
+        el.textContent = `${t('dl.firms', { name: countryName() })} `;
+        const a = document.createElement('a');
+        a.href = 'https://firms.modaps.eosdis.nasa.gov/country/';
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = 'NASA FIRMS';
+        el.appendChild(a);
+        return;
+      }
       const res = await hotspotsCsv(region.meta.code, region.meta.bbox, state.aoi, state.fromYm, state.toYm, state.includeStatic, region.meta.years, (year) => status(t('dl.preparing', { year })));
       if (!res.rows) return status(t('dl.norows'));
       downloadBlob(new Blob([res.csv], { type: 'text/csv' }), `${fileBase()}_hotspots.csv`);

@@ -138,6 +138,7 @@ const fr: Record<string, string> = {
   'dl.preparing': 'Collecte des points chauds de {year}…',
   'dl.rows': '{rows} points chauds téléchargés.',
   'dl.norows': 'Aucun point chaud dans cette zone et cette période.',
+  'dl.firms': 'Les points chauds bruts de {name} ne sont pas stockés sur ce site : NASA FIRMS les publie en fichiers annuels par pays (MODIS et VIIRS) sur',
   'dl.copied': 'Copié dans le presse-papiers.',
   'dl.pdf': 'Création du PDF…',
   'dl.done': 'Terminé.',

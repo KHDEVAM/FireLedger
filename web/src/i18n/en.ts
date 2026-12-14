@@ -138,6 +138,7 @@ const en: Record<string, string> = {
   'dl.preparing': 'Collecting hotspots for {year}…',
   'dl.rows': 'Downloaded {rows} hotspots.',
   'dl.norows': 'No hotspots in this area and date range.',
+  'dl.firms': 'Raw hotspots for {name} are not stored on this site: NASA FIRMS publishes them as yearly country files (MODIS and VIIRS) at',
   'dl.copied': 'Copied to the clipboard.',
   'dl.pdf': 'Building the PDF…',
   'dl.done': 'Done.',

@@ -28,7 +28,7 @@ import pycountry
 import requests
 
 os.environ.setdefault("FL_SCOPE", "global")
-from lib import INTERIM, PROCESSED, ROOT, cell_center, coarsen, load_config, month_coverage  # noqa: E402
+from lib import INTERIM, PROCESSED, ROOT, WEB_DATA, cell_center, coarsen, load_config, month_coverage  # noqa: E402
 
 ADM1_API = "https://www.geoboundaries.org/api/current/gbOpen/{iso}/ADM1/"
 MAX_POINTS = 300
@@ -187,8 +187,12 @@ def main() -> None:
         d = out / iso3
         d.mkdir(exist_ok=True)
         (d / "monthly.json").write_text(json.dumps(monthly, separators=(",", ":")), encoding="utf-8")
-        (d / "meta.json").write_text(json.dumps({"code": iso3, "name": name, "bbox": bbox, **shared}, indent=1),
-                                     encoding="utf-8")
+        meta = {"code": iso3, "name": name, "bbox": bbox, **shared}
+        # raw hotspot files already published for a country (the Morocco demo) stay listed
+        old = WEB_DATA / iso3 / "meta.json"
+        if old.exists():
+            meta["hotspot_rows"] = json.loads(old.read_text(encoding="utf-8")).get("hotspot_rows", {})
+        (d / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
         if not a.no_adm1 and not (d / "adm1.json").exists():
             regions = adm1(iso3)
             if regions:
