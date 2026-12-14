@@ -15,6 +15,8 @@ export interface CountryInfo {
   name: string;
   bbox: [number, number, number, number];
   cells?: number;
+  /** 1 degree cells holding the country's fire records: id = (lat + 90) * 360 + (lon + 180), south-west corner */
+  r1?: number[];
 }
 
 export interface WorldIndex {
@@ -117,9 +119,25 @@ export function countriesFor(index: CountryInfo[], bbox: [number, number, number
   const cy = (bbox[1] + bbox[3]) / 2;
   const size = (c: CountryInfo) => (c.bbox[2] - c.bbox[0]) * (c.bbox[3] - c.bbox[1]);
   const holds = (c: CountryInfo) => bboxOverlap(c.bbox, [cx, cy, cx, cy]);
+  // a country counts only if one of its 1 degree fire cells overlaps the area (its box can be far larger:
+  // islands, overseas territories)
+  const touches = (c: CountryInfo) =>
+    !c.r1 ||
+    c.r1.some((id) => {
+      const lat = Math.floor(id / 360) - 90;
+      const lon = (id % 360) - 180;
+      return bboxOverlap([lon, lat, lon + 1, lat + 1], bbox);
+    });
+  const near = (c: CountryInfo) =>
+    !c.r1 ||
+    c.r1.some((id) => {
+      const lat = Math.floor(id / 360) - 90;
+      const lon = (id % 360) - 180;
+      return cx >= lon && cx <= lon + 1 && cy >= lat && cy <= lat + 1;
+    });
   return index
-    .filter((c) => bboxOverlap(c.bbox, bbox))
-    .sort((a, b) => Number(holds(b)) - Number(holds(a)) || size(a) - size(b));
+    .filter((c) => bboxOverlap(c.bbox, bbox) && touches(c))
+    .sort((a, b) => Number(near(b)) - Number(near(a)) || Number(holds(b)) - Number(holds(a)) || size(a) - size(b));
 }
 
 /**

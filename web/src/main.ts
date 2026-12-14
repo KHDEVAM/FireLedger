@@ -45,6 +45,7 @@ const state = {
 /** the data of the area in view: one country, or the countries a drawn area touches */
 let region: Region;
 let regionKey = '';
+let loadTicket = 0;
 /** every country of the record, and the one the area tools work in */
 let countries: CountryInfo[] = [];
 let country = 'MAR';
@@ -72,6 +73,12 @@ const ymParse = (text: string | null): number | null => {
   const m = /^(\d{4})-(\d{2})$/.exec(text ?? '');
   return m ? +m[1] * 100 + +m[2] : null;
 };
+/** Largest value without spreading the array into arguments (millions of rows overflow the stack). */
+function maxOf(values: ArrayLike<number>): number {
+  let max = -Infinity;
+  for (let i = 0; i < values.length; i++) if (values[i] > max) max = values[i];
+  return max;
+}
 const series = (): Series => (state.modisOnly ? 'm' : state.includeStatic ? 'a' : 'h');
 
 /** Translated name from the dictionary, or the name itself when there is no translation. */
@@ -227,7 +234,7 @@ function renderMapData(singleYm: number | null = null): void {
   const totals = singleYm ? cellTotals(m, series(), singleYm, singleYm) : cellTotals(m, series(), state.fromYm, state.toYm);
   // the time-lapse keeps one scale for all months so frames are comparable
   const scale = singleYm ? countScale(Array.from(m[series()])) : countScale(Array.from(totals));
-  const scaleMax = singleYm ? Math.max(...Array.from(m[series()])) : Math.max(...Array.from(totals));
+  const scaleMax = singleYm ? maxOf(m[series()]) : maxOf(totals);
   map.setDensity(m.cells, m.cell_size_deg, totals, scale.color, scaleMax);
   if (world) {
     // the whole world by year, seen from space; fades out as you zoom in on the area
@@ -236,7 +243,7 @@ function renderMapData(singleYm: number | null = null): void {
     const wt = new Float64Array(world.cells.length);
     for (let i = 0; i < world.c.length; i++) if (world.y[i] >= y0 && world.y[i] <= y1) wt[world.c[i]] += world.h[i];
     const wscale = countScale(Array.from(wt));
-    map.setWorld(world.cells, world.cell_size_deg, wt, wscale.color, Math.max(...Array.from(wt)));
+    map.setWorld(world.cells, world.cell_size_deg, wt, wscale.color, maxOf(wt));
   }
   map.setAoi(state.aoi.kind === 'region' ? null : aoiRing(state.aoi, region.meta.bbox));
   const colors = rampColors();
@@ -501,9 +508,12 @@ async function prepareRegion(aoi: Aoi): Promise<void> {
   if (pinned && pinned.aoi.kind !== 'region')
     for (const c of countriesFor(countries, aoiBbox(pinned.aoi, [0, 0, 0, 0])).slice(0, 4)) if (!codes.includes(c.code)) codes.push(c.code);
   const key = codes.join(',');
+  // only the latest request may set the region: an older, slower load must not overwrite it
+  const ticket = ++loadTicket;
   if (key === regionKey) return;
   setStatus('loading', t('loading.data'));
   const parts = await Promise.all(codes.map((c) => loadRegion(c).catch(() => null)));
+  if (ticket !== loadTicket) return;
   const ok = parts.filter((p): p is Region => p !== null);
   if (!ok.length || !parts[0]) throw new Error('no data');
   region = mergeRegions(ok);

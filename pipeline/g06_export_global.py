@@ -225,7 +225,10 @@ def main() -> None:
                 (d / "adm1.json").write_text(json.dumps(regions, ensure_ascii=False, separators=(",", ":")),
                                              encoding="utf-8")
             time.sleep(0.5)
-        index.append({"code": iso3, "iso2": iso2, "name": name, "bbox": bbox, "cells": int(len(cells))})
+        # 1 degree cells with fire records: the app finds the countries a drawn area touches with them
+        r1_ids = np.unique((np.floor(sw_lat).astype(int) + 90) * 360 + (np.floor(sw_lon).astype(int) + 180))
+        index.append({"code": iso3, "iso2": iso2, "name": name, "bbox": bbox, "cells": int(len(cells)),
+                      "r1": [int(v) for v in r1_ids]})
         total += (d / "monthly.json").stat().st_size
     index.sort(key=lambda r: r["name"])
     (out / "index.json").write_text(json.dumps({"default": "MAR", "regions": index}, separators=(",", ":")),

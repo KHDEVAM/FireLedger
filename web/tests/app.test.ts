@@ -252,6 +252,13 @@ describe('worldwide data', () => {
     expect(countriesFor(countries, [100, -10, 110, -5])).toEqual([]);
   });
 
+  it('ignores a country whose box overlaps but whose fire cells do not', () => {
+    // Spain's box reaches the Canaries; its fire cells are in Iberia (1 degree cell 42N 8W) and the Canaries (28N 16W)
+    const esp: CountryInfo = { code: 'ESP', name: 'Spain', bbox: [-18.5, 27.5, 4.5, 44], r1: [(42 + 90) * 360 + (-8 + 180), (28 + 90) * 360 + (-16 + 180)] };
+    expect(countriesFor([esp], [-6, 34, -5, 35])).toEqual([]);
+    expect(countriesFor([esp], [-7.5, 42.2, -7, 42.6]).map((c) => c.code)).toEqual(['ESP']);
+  });
+
   it('handles boxes that cross the antimeridian', () => {
     expect(bboxOverlap([19, 41, 191, 82], [-175, 64, -170, 66])).toBe(true);
     expect(bboxOverlap([19, 41, 191, 82], [-120, 64, -110, 66])).toBe(false);
