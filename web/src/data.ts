@@ -149,7 +149,7 @@ export function mergeRegions(parts: Region[]): Region {
   const first = parts[0];
   const cells: [number, number][] = [];
   const pos = new Map<string, number>();
-  const out: Monthly = { cell_size_deg: first.monthly.cell_size_deg, cells, c: [], ym: [], h: [], lo: [], hi: [], a: [], m: [] };
+  const out: Monthly = { cell_size_deg: first.monthly.cell_size_deg, primary: first.monthly.cells.length, cells, c: [], ym: [], h: [], lo: [], hi: [], a: [], m: [] };
   for (const { monthly } of parts) {
     const local: number[] = [];
     const fresh: boolean[] = [];
@@ -261,7 +261,7 @@ export function aoiRing(aoi: Aoi, regionBbox: [number, number, number, number]):
  */
 export function selectCells(monthly: Monthly, aoi: Aoi): number[] {
   const size = monthly.cell_size_deg;
-  if (aoi.kind === 'region') return monthly.cells.map((_, i) => i);
+  if (aoi.kind === 'region') return Array.from({ length: monthly.primary ?? monthly.cells.length }, (_, i) => i);
   const picked: number[] = [];
   monthly.cells.forEach(([lon, lat], i) => {
     if (pointInAoi(lon + size / 2, lat + size / 2, aoi)) picked.push(i);

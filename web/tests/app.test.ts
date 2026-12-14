@@ -272,6 +272,8 @@ describe('worldwide data', () => {
     expect(m.monthly.cells).toEqual([[0, 0], [0.25, 0], [0.5, 0]]);
     expect(m.monthly.h.reduce((x, y) => x + y, 0)).toBe(8);
     expect(m.meta.bbox).toEqual([0, 0, 2, 2]);
+    // "whole country" is the first country only
+    expect(selectCells(m.monthly, { kind: 'region' })).toEqual([0, 1]);
     const all = aggregate(m.monthly, [0, 1, 2], 'h');
     expect(all.get(202401)?.v).toBe(8);
   });
