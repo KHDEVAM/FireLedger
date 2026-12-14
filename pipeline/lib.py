@@ -19,7 +19,7 @@ SCOPE = os.environ.get("FL_SCOPE", "")
 INTERIM = ROOT / "data" / "interim" / SCOPE
 PROCESSED = ROOT / "data" / "processed" / SCOPE
 WEB_DATA = ROOT / "web" / "public" / "data"
-FIGURES = ROOT / "docs" / "figures"
+FIGURES = ROOT / "docs" / "figures" / SCOPE
 
 
 def load_config(path: Path | None = None) -> dict:

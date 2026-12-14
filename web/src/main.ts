@@ -265,8 +265,8 @@ function renderMethods(): void {
   const base = import.meta.env.BASE_URL;
   $('methods-body').innerHTML =
     ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map((k) => `<p>${escapeHtml(t(`methods.${k}`, vars))}</p>`).join('') +
-    `<figure><img src="${base}data/${meta.code}/validation.png" alt="${escapeHtml(t('methods.fig'))}" loading="lazy" width="1800" height="630" /><figcaption class="hint">${escapeHtml(t('methods.fig'))}</figcaption></figure>` +
-    `<figure><img src="${base}data/${meta.code}/before_after.png" alt="" loading="lazy" width="1800" height="630" /></figure>` +
+    `<figure><img src="${base}data/world/validation.png" alt="${escapeHtml(t('methods.fig'))}" loading="lazy" width="1800" height="630" /><figcaption class="hint">${escapeHtml(t('methods.fig'))}</figcaption></figure>` +
+    `<figure><img src="${base}data/world/before_after.png" alt="" loading="lazy" width="1800" height="630" /></figure>` +
     `<p><a href="${base}SOURCES.md">${escapeHtml(t('methods.sources'))}</a></p>`;
   // figures exist only for areas the validation script was run on
   $('methods-body').querySelectorAll('img').forEach((img) => img.addEventListener('error', () => (img.closest('figure')!.hidden = true)));

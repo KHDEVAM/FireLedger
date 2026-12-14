@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from lib import FIGURES, INTERIM, PROCESSED, WEB_DATA, load_config
+from lib import FIGURES, INTERIM, PROCESSED, ROOT, SCOPE, WEB_DATA, load_config
 
 NAVY, ORANGE, RED, BLUE, SLATE = "#00112C", "#FD8500", "#C60006", "#006BC6", "#3D5575"
 
@@ -89,7 +89,8 @@ def main() -> None:
     plt.close(fig)
 
     (FIGURES / "validation.json").write_text(json.dumps(v, indent=2), encoding="utf-8")
-    web = WEB_DATA / cfg["region"]["code"]
+    # worldwide run: the figures go with the world data export (data/web/world), shown for every country
+    web = ROOT / "data" / "web" / "world" if SCOPE else WEB_DATA / cfg["region"]["code"]
     web.mkdir(parents=True, exist_ok=True)
     for name in ["validation.png", "before_after.png"]:
         shutil.copy(FIGURES / name, web / name)
