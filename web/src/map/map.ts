@@ -28,6 +28,8 @@ const S2_CLOUDLESS = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857
 const S2_ATTRIBUTION =
   '<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless 2024</a> by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2024)';
 export type Basemap = 'satellite' | 'map';
+/** Flat fire cells: strong on the globe, faint once a single ~25 km cell fills the screen. */
+const DENSITY_2D: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.25, 12, 0.1, 14, 0.05];
 /** NASA GIBS true-color imagery (VIIRS NOAA-20 corrected reflectance) - see SOURCES.md */
 const gibsTiles = (date: string) =>
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
@@ -156,6 +158,8 @@ export class FireMap {
     this.ready = new Promise((resolve) =>
       this.map.once('load', () => {
         this.bindEvents();
+        // the imagery credit is long: start it folded on small screens (the (i) button opens it)
+        el.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
         resolve();
         if (intro) this.flyIn(bbox);
       }),
@@ -191,7 +195,7 @@ export class FireMap {
           id: 'density',
           type: 'fill',
           source: 'density',
-          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3] },
+          paint: { 'fill-color': ['get', 'color'], 'fill-opacity': DENSITY_2D },
         },
         true,
       ],
@@ -220,7 +224,8 @@ export class FireMap {
             ],
             'fill-extrusion-base': 0,
             // see-through when zoomed in, so town names under the columns stay readable
-            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.35],
+            // a 0.25 degree column is ~25 km wide: zoomed into a town it fades, so the ground shows through
+            'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 7, 0.6, 9, 0.3, 11, 0.1, 13, 0.04],
             'fill-extrusion-vertical-gradient': true,
           },
         },
@@ -309,7 +314,7 @@ export class FireMap {
     set('nrt-halo', this.visible.nrt);
     set('wind', this.visible.wind && this.visible.nrt);
     // flat footprints under the columns, fainter in 3D
-    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12] : ['interpolate', ['linear'], ['zoom'], 3, 0.8, 8, 0.45, 10, 0.3]);
+    if (m.getLayer('density')) m.setPaintProperty('density', 'fill-opacity', is3d ? ['interpolate', ['linear'], ['zoom'], 5, 0.35, 8, 0.12, 11, 0.04] : DENSITY_2D);
   }
 
   private bindEvents(): void {
