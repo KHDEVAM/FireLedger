@@ -64,7 +64,7 @@ bash infra/deploy.sh frontend
 1. Detections are snapped to a common 0.01° grid; per sensor family and day each cell counts once ("fire-cell-day"), satellites are merged by union.
 2. On the MODIS/VIIRS overlap (2012–2025) a per-region model (seasonal background + slope, chosen by leave-one-year-out validation) converts MODIS into VIIRS-equivalent units; 2001–Jan 2012 is backcast, later months use VIIRS directly (S-NPP, then NOAA-20 scaled to S-NPP).
 3. Per-region calibration units: 1° cells where they have enough overlap data, else 5°, else the whole domain.
-4. Validation, worldwide (held-out years, monthly world totals): R² 0.97, bias +1.2 %, calendar-order rank correlation 0.97; raw MODIS on the same months: bias −64 %. Figures in `docs/figures/global/`. The earlier Morocco-only run (R² 0.66, bias +0.6 %) is in `docs/figures/`.
+4. Validation, worldwide (held-out years 2012–2026, monthly world totals): R² 0.96, bias +1.1 %, calendar-order rank correlation 0.97; raw MODIS on the same months: bias −64.5 %. Figures in `docs/figures/global/`. The earlier Morocco-only run (R² 0.66, bias +0.6 %) is in `docs/figures/`.
 
 ## Status
 
