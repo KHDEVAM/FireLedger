@@ -324,6 +324,11 @@ input[type="radio"] {
     background 0.2s,
     color 0.2s;
 }
+.seg-sep {
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--glass-border);
+}
 .seg-btn[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
